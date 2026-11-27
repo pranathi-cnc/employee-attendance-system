@@ -95,10 +95,17 @@ function Login({ onSuccess }) {
 
   return (
     <main className="login-page">
+      <div className="login-brand">
+        <span className="brand-mark" aria-hidden="true">C</span>
+        <span className="brand-wordmark">
+          <strong>CONCAVE</strong>
+          <small>TECHNOLOGIES PVT. LIMITED</small>
+        </span>
+      </div>
       <form className="login-card" onSubmit={submit}>
         <div>
           <p className="eyebrow">EMPLOYEE ATTENDANCE</p>
-          <h1>{role === "manager" ? "Manager sign in" : "Employee sign in"}</h1>
+          <h1>{role === "manager" ? "Manager" : "Employee"}</h1>
           <p>Sign in to continue to your attendance workspace.</p>
         </div>
         <div className="role-switch" aria-label="Choose account type">
@@ -149,9 +156,18 @@ function Login({ onSuccess }) {
 function AppHeader({ title, user, onSignOut }) {
   return (
     <header className="topbar">
-      <div>
-        <p className="eyebrow">EMPLOYEE ATTENDANCE</p>
-        <h1>{title}</h1>
+      <div className="header-identity">
+        <div className="dashboard-brand">
+          <span className="dashboard-brand-mark" aria-hidden="true">C</span>
+          <span className="dashboard-wordmark">
+            <strong>CONCAVE</strong>
+            <small>TECHNOLOGIES PVT. LIMITED</small>
+          </span>
+        </div>
+        <div className="header-title">
+          <p className="eyebrow">EMPLOYEE ATTENDANCE</p>
+          <h1>{title}</h1>
+        </div>
       </div>
       <div className="manager-info">
         <span>{user.full_name}</span>

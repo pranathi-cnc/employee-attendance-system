@@ -17,9 +17,17 @@ button, input { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .6; }
 
-.login-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.login-page { position: relative; isolation: isolate; min-height: 100vh; display: grid; align-content: center; justify-items: center; gap: 20px; overflow: hidden; padding: 32px 24px; background: linear-gradient(135deg, #f8fbf8 0%, #edf5f0 48%, #f8f6ef 100%); }
+.login-page::before { position: absolute; z-index: -1; top: 8%; left: 50%; color: #2d7055; content: "CONCAVE"; font-size: clamp(6rem, 24vw, 22rem); font-weight: 800; letter-spacing: .07em; line-height: 1; opacity: .045; white-space: nowrap; transform: translateX(-50%); }
+.login-page::after { position: absolute; z-index: -1; inset: -35%; background: radial-gradient(ellipse at 24% 48%, #c7e5d675, transparent 40%), radial-gradient(ellipse at 76% 32%, #f0dfbd66, transparent 36%), linear-gradient(118deg, transparent 38%, #ffffff80 48%, transparent 58%); content: ""; filter: blur(28px); animation: background-drift 24s ease-in-out infinite alternate; }
+.login-brand { display: flex; align-items: center; gap: 12px; color: #244b39; }
+.brand-mark, .dashboard-brand-mark { display: grid; place-items: center; color: #fff; background: linear-gradient(145deg, #438c68, #22563f); box-shadow: 0 7px 20px #2d70552e; font-weight: 700; }
+.brand-mark { width: 42px; height: 42px; border-radius: 13px; font-size: 24px; }
+.brand-wordmark, .dashboard-wordmark { display: grid; line-height: 1; }
+.brand-wordmark strong { background: linear-gradient(100deg, #1d5038 10%, #438968 65%, #9a8b61 100%); background-clip: text; color: transparent; filter: drop-shadow(0 3px 8px #2d705526); font-size: 28px; letter-spacing: .12em; }
+.brand-wordmark small, .dashboard-wordmark small { margin-top: 5px; color: #728579; font-size: 9px; font-weight: 700; letter-spacing: .19em; }
 .login-card, .panel { border: 1px solid var(--border); border-radius: 12px; background: #fff; box-shadow: 0 8px 30px #183a2410; }
-.login-card { width: min(100%, 410px); display: grid; gap: 16px; padding: 32px; }
+.login-card { width: min(100%, 410px); display: grid; gap: 16px; padding: 32px; box-shadow: 0 20px 60px #214c3520, 0 2px 8px #183a2408; }
 .eyebrow { margin: 0 0 8px; color: var(--green); font-size: 11px; font-weight: 700; letter-spacing: 1.2px; }
 .login-card h1, .topbar h1 { margin: 0; color: #20372a; font-size: 25px; }
 .login-card > p:not(.eyebrow) { margin: -7px 0 4px; color: var(--muted); font-size: 14px; }
@@ -39,7 +47,14 @@ input:focus { outline: 2px solid #8fc2a1; outline-offset: 1px; }
 .success, .notice { color: #28603f; background: #eaf5ed; }
 
 .app { width: min(1180px, 100%); min-height: 100vh; padding: 28px clamp(16px, 4vw, 48px); margin: 0 auto; }
-.topbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 20px; border-bottom: 1px solid var(--border); }
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding-bottom: 20px; border-bottom: 1px solid var(--border); }
+.header-identity { display: flex; align-items: center; gap: 24px; }
+.dashboard-brand { display: flex; align-items: center; gap: 10px; }
+.dashboard-brand-mark { width: 36px; height: 36px; border-radius: 11px; font-size: 20px; }
+.dashboard-wordmark strong { color: #285940; font-size: 17px; letter-spacing: .1em; }
+.dashboard-wordmark small { font-size: 7px; letter-spacing: .12em; }
+.header-title { padding-left: 22px; border-left: 1px solid var(--border); }
+.header-title .eyebrow { margin-bottom: 5px; }
 .topbar h1 { font-size: 23px; }
 .manager-info { display: flex; align-items: center; gap: 14px; color: #4a5b51; font-size: 13px; }
 .tabs { display: flex; gap: 7px; padding: 16px 0; }
@@ -82,7 +97,9 @@ tbody tr:last-child td { border-bottom: 0; }
 
 @media (max-width: 600px) {
   .app { padding: 18px 12px; }
-  .topbar { align-items: flex-start; }
+  .topbar { align-items: flex-start; gap: 12px; }
+  .header-identity { align-items: flex-start; flex-direction: column; gap: 13px; }
+  .header-title { padding-left: 0; border-left: 0; }
   .topbar h1 { font-size: 19px; }
   .manager-info { flex-direction: column; align-items: flex-end; gap: 7px; font-size: 12px; }
   .tabs { overflow-x: auto; }
@@ -91,4 +108,13 @@ tbody tr:last-child td { border-bottom: 0; }
   .profile-card { gap: 14px; padding: 16px; }
   .profile-details { grid-template-columns: 1fr; gap: 12px; }
   .identified-employee { align-items: flex-start; }
+}
+
+@keyframes background-drift {
+  from { transform: translate3d(-2%, -1%, 0) rotate(-4deg); }
+  to { transform: translate3d(2%, 1%, 0) rotate(4deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-page::after { animation: none; }
 }

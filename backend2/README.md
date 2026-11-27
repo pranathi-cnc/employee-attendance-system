@@ -87,7 +87,7 @@ a secure browser context (localhost is allowed).
 | Method | Endpoint | Access |
 | --- | --- | --- |
 | `POST` | `/api/auth/login` | Manager or employee login |
-| `POST` | `/api/employees` | Manager; multipart employee details and `photo` |
+| `POST` | `/api/employees` | Manager; multipart employee details, email, password, and `photo` |
 | `GET` | `/api/employees` | Manager |
 | `GET` | `/api/employees/{id}/photo` | Manager; employee-list photo support |
 | `POST` | `/api/attendance/identify` | Manager; multipart webcam `image`, returns a two-minute recognition token |
@@ -100,15 +100,17 @@ a secure browser context (localhost is allowed).
 Unknown faces are not recorded. Duplicate check-ins, check-outs without
 check-in, and duplicate check-outs return HTTP 409. Face uploads must be JPEG,
 PNG, or WebP, no larger than 6 MB, and contain exactly one visible face.
-`FACE_MATCH_THRESHOLD` configures cosine-similarity matching.
+`FACE_MATCH_THRESHOLD` configures cosine-similarity matching. Attendance
+uses Asia/Kolkata timestamps. The kiosk recognize endpoint and manager-only
+identify/record flow both use the existing face enrollment.
 
 The React sign-in screen accepts manager and employee accounts through the same
-login endpoint and routes by the returned role. Employee accounts need an email
-and password to be provisioned separately; employee face registration does not
-create login credentials. The webcam identify route requires manager
-authentication. Its short-lived signed token is bound to the manager and
-recognized employee, and the record route uses that token instead of accepting
-an employee-supplied ID or an uploaded attendance photo.
+login endpoint and routes by the returned role. Manager employee registration
+creates employee login credentials along with face enrollment. The webcam
+identify route requires manager authentication. Its short-lived signed token
+is bound to the manager and recognized employee, and the record route uses that
+token instead of accepting an employee-supplied ID or an uploaded attendance
+photo.
 
 ## Tests
 
@@ -129,9 +131,9 @@ Build the frontend from `frontend` with `npm run build`.
 2. Register two employees with distinct employee codes and clear photos
    containing exactly one face each. Confirm both appear in Employees with
    their photos.
-3. Open Attendance, enable the camera, choose **Check in**, and center one
-   registered employee's face. Confirm the result shows their name/code and
-   check-in record.
+3. Open Attendance, enable the camera, identify an enrolled employee, and
+   choose **Check in**. Confirm the result shows their name/code and check-in
+   record.
 4. Try checking that employee in again; confirm the API reports a duplicate.
    Try **Check out** for an employee who has not checked in; confirm it is
    rejected.
