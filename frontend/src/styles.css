@@ -1,0 +1,94 @@
+:root {
+  font-family: "Segoe UI", Arial, sans-serif;
+  color: #23332b;
+  background: #f4f7f4;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  --green: #2d7055;
+  --green-dark: #22563f;
+  --muted: #718078;
+  --border: #dfe8e1;
+}
+
+* { box-sizing: border-box; }
+body { min-width: 340px; min-height: 100vh; margin: 0; }
+button, input { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .6; }
+
+.login-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.login-card, .panel { border: 1px solid var(--border); border-radius: 12px; background: #fff; box-shadow: 0 8px 30px #183a2410; }
+.login-card { width: min(100%, 410px); display: grid; gap: 16px; padding: 32px; }
+.eyebrow { margin: 0 0 8px; color: var(--green); font-size: 11px; font-weight: 700; letter-spacing: 1.2px; }
+.login-card h1, .topbar h1 { margin: 0; color: #20372a; font-size: 25px; }
+.login-card > p:not(.eyebrow) { margin: -7px 0 4px; color: var(--muted); font-size: 14px; }
+.login-card > div:first-child > p:not(.eyebrow) { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+.role-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; padding: 4px; border-radius: 8px; background: #f0f4f0; }
+.role-option { min-height: 36px; border: 0; border-radius: 6px; color: #5a6b60; background: transparent; font-size: 13px; font-weight: 600; }
+.role-option.active { color: var(--green-dark); background: #fff; box-shadow: 0 1px 3px #183a2418; }
+label { display: grid; gap: 7px; color: #415349; font-size: 13px; font-weight: 600; }
+input { width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid #ccd9cf; border-radius: 7px; color: #22352a; background: #fff; }
+input:focus { outline: 2px solid #8fc2a1; outline-offset: 1px; }
+.button { min-height: 39px; display: inline-flex; align-items: center; justify-content: center; padding: 8px 14px; border: 1px solid transparent; border-radius: 7px; font-size: 13px; font-weight: 650; }
+.button.primary { color: #fff; background: var(--green); }
+.button.primary:hover:not(:disabled) { background: var(--green-dark); }
+.button.secondary { border-color: var(--border); color: #385344; background: #fff; }
+.error, .success, .notice { padding: 11px 13px; border-radius: 7px; font-size: 13px; }
+.error { margin: 0; color: #942f2f; background: #fff0ef; }
+.success, .notice { color: #28603f; background: #eaf5ed; }
+
+.app { width: min(1180px, 100%); min-height: 100vh; padding: 28px clamp(16px, 4vw, 48px); margin: 0 auto; }
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 20px; border-bottom: 1px solid var(--border); }
+.topbar h1 { font-size: 23px; }
+.manager-info { display: flex; align-items: center; gap: 14px; color: #4a5b51; font-size: 13px; }
+.tabs { display: flex; gap: 7px; padding: 16px 0; }
+.tab { min-height: 38px; padding: 8px 14px; border: 1px solid transparent; border-radius: 7px; color: #52635a; background: transparent; font-size: 13px; }
+.tab:hover { background: #eaf1eb; }
+.tab.active { border-color: #cee0d1; color: var(--green-dark); background: #eaf4ec; font-weight: 650; }
+.notice { margin: 0 0 15px; }
+.page-error { margin: 0 0 15px; }
+.page-heading { margin: 23px 0 12px; }
+.page-heading h2 { margin: 0 0 5px; font-size: 19px; }
+.page-heading p { margin: 0; color: var(--muted); font-size: 13px; }
+.camera-panel { padding: 16px; }
+.camera-frame { position: relative; width: min(100%, 580px); height: 310px; overflow: hidden; border-radius: 8px; background: #17241d; }
+.camera-frame video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+.camera-placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: #e1ece4; font-size: 14px; }
+.camera-controls { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 13px; }
+.identified-employee { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; margin-top: 16px; padding: 14px; border: 1px solid #d5e8d8; border-radius: 8px; background: #f4faf5; }
+.identified-employee .eyebrow { margin-bottom: 5px; }
+.identified-employee strong, .identified-employee span { display: block; }
+.identified-employee strong { margin-bottom: 4px; color: #263d2e; font-size: 15px; }
+.identified-employee span { color: var(--muted); font-size: 12px; }
+.action-controls { margin-top: 0; }
+.camera-message { width: fit-content; margin: 12px 0 0; }
+.registration-form { width: min(100%, 560px); display: grid; gap: 16px; padding: 20px; }
+.help-text { margin: -8px 0 0; color: var(--muted); font-size: 12px; }
+.registration-form .button { justify-self: start; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
+th, td { padding: 12px 14px; border-bottom: 1px solid #edf1ed; font-size: 13px; }
+th { color: #68786e; background: #fafcfa; font-size: 11px; letter-spacing: .3px; }
+td { color: #394b40; }
+tbody tr:last-child td { border-bottom: 0; }
+.empty { padding: 20px; color: var(--muted); }
+.employee-photo, .employee-initials { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 50%; object-fit: cover; color: var(--green-dark); background: #e7f1e8; font-size: 12px; font-weight: 700; }
+.profile-card { display: flex; align-items: flex-start; gap: 20px; padding: 22px; }
+.profile-avatar { width: 54px; height: 54px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 50%; color: var(--green-dark); background: #e7f1e8; font-weight: 700; }
+.profile-details { display: grid; grid-template-columns: repeat(2, minmax(160px, 1fr)); gap: 16px 36px; margin: 0; }
+.profile-details dt { margin-bottom: 4px; color: var(--muted); font-size: 11px; }
+.profile-details dd { margin: 0; color: #304337; font-size: 14px; font-weight: 600; }
+
+@media (max-width: 600px) {
+  .app { padding: 18px 12px; }
+  .topbar { align-items: flex-start; }
+  .topbar h1 { font-size: 19px; }
+  .manager-info { flex-direction: column; align-items: flex-end; gap: 7px; font-size: 12px; }
+  .tabs { overflow-x: auto; }
+  .tab { flex: 0 0 auto; padding: 8px 10px; }
+  .camera-frame { height: 230px; }
+  .profile-card { gap: 14px; padding: 16px; }
+  .profile-details { grid-template-columns: 1fr; gap: 12px; }
+  .identified-employee { align-items: flex-start; }
+}

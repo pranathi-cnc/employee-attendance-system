@@ -15,6 +15,10 @@ __pycache__/
 
 # Attendance logs
 attendance_logs/
+backend/attendance.sqlite3
+backend/attendance.sqlite3-*
+backend/attendance.json
+backend/attendance.json.*.tmp
 
 # Employee face images and biometric data
 known-faces/

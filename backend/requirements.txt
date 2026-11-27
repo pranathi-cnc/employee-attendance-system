@@ -5,3 +5,5 @@ insightface
 onnxruntime
 opencv-python
 numpy
+facenet-pytorch
+torch
