@@ -1,64 +1,30 @@
-# Employee Face Recognition System
+# Employee Attendance System
 
-## Overview
-A Python-based face recognition system that identifies registered employees using a webcam and records recognition details with timestamps.
+Face-based employee attendance application with FastAPI, PostgreSQL, React, and InsightFace.
 
-## Technologies Used
-- **Python** – Core programming language
-- **InsightFace** – Face recognition library
-- **Buffalo_L** – Pretrained face analysis model
-- **SCRFD** – Face detection
-- **ArcFace + ResNet50** – Face recognition
-- **OpenCV** – Webcam and image processing
-- **NumPy** – Embedding comparison
-- **JSON** – Store recognition records
+## Current Features
 
-## Working Process
-1. Load registered employee photos from `known_faces/`.
-2. Extract 512-dimensional face embeddings.
-3. Capture live faces through the webcam.
-4. Detect faces using SCRFD.
-5. Generate embeddings using ArcFace.
-6. Compare embeddings using cosine similarity.
-7. Identify employees or mark them as unknown.
-8. Save recognition details and timestamps in JSON.
-
-## Project Structure
-
-```text
-backend/
-├── face.py
-├── known_faces/
-│   ├── Pranathi.jpg
-│   └── employee.jpg
-└── attendance_logs/
-    └── recognition.json
-```
-
-## Installation
-
-```bash
-pip install insightface opencv-python onnxruntime numpy
-```
+- Manager and employee JWT sign-in.
+- Employee registration with face photos and login credentials.
+- Encrypted face embeddings in PostgreSQL.
+- Webcam check-in and check-out with duplicate and unknown-face checks.
+- Manager-recognized attendance with short-lived signed tokens.
+- Asia/Kolkata work dates and working-hours calculation.
+- Separate manager and employee dashboards.
 
 ## Run
 
-```bash
-python face.py
+See [backend2/README.md](backend2/README.md) for complete setup, environment variables, database migration, API details, and test commands.
+
+```powershell
+# API
+Set-Location backend2
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+
+# Frontend
+Set-Location frontend
+npm install
+npm run dev
 ```
 
-Press `Q` to exit.
-
-## Current Features
-- Employee face recognition
-- Unknown face detection
-- Similarity-based matching
-- Timestamp-based JSON logging
-- Duplicate recognition prevention per session
-
-## Future Enhancements
-- Automatic check-in/check-out
-- Lunch and break tracking
-- PostgreSQL integration
-- Attendance dashboard
-- Working-hours calculation
+Face recognition does not provide liveness or anti-spoofing protection.

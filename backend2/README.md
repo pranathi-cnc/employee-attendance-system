@@ -1,143 +1,96 @@
 # Employee Attendance System
 
-The application uses FastAPI, PostgreSQL, SQLAlchemy, React, OpenCV, InsightFace,
-and NumPy. A manager registers employees with a photo; the API stores the
-original image as PostgreSQL `BYTEA` and a Fernet-encrypted InsightFace
-embedding. The kiosk camera identifies the employee across all enrolled
-employees and records the explicitly selected check-in or check-out action.
+FastAPI, PostgreSQL, SQLAlchemy, React, Vite, OpenCV, and InsightFace attendance application.
 
-The application does not implement liveness or anti-spoofing. Face recognition
-alone does not guarantee identity. Obtain consent, protect biometric data, and
-validate camera placement and the match threshold before use.
+## Features
 
-## Database and migration
+- Manager and employee sign-in with JWT authentication.
+- Manager employee registration with photo-based face enrollment.
+- Encrypted face embeddings stored in PostgreSQL.
+- Live face recognition for check-in and check-out.
+- Manager-recognized attendance with short-lived, manager-bound tokens.
+- One check-in/check-out record per employee per Asia/Kolkata work date.
+- Employee attendance history and manager attendance dashboard.
+- Duplicate check-in/check-out and unknown-face validation.
 
-Create a PostgreSQL database and user. A fresh database is initialized by
-SQLAlchemy when the backend starts. For an existing database, back it up and
-run [`../database/migrate_face_attendance.sql`](../database/migrate_face_attendance.sql)
-before starting the updated backend. The migration adds nullable photo and
-encrypted-embedding columns and allows employees to have no manager-login
-email/password; it does not delete or rewrite existing records, columns, or
-tables. Existing `face_template`, leave, and passkey data/tables are left in
-place but are no longer used.
+Face recognition requires a clear JPEG, PNG, or WebP image with exactly one face. The system provides no liveness/anti-spoofing protection.
 
-The existing table remains named `users` so employee and attendance IDs remain
-compatible. Employee rows are identified by `role = 'employee'`; the same
-table retains manager accounts for authentication. `attendance` has one row
-per employee and Asia/Kolkata work date, enforced by a unique constraint.
-Timestamps use PostgreSQL `TIMESTAMPTZ`. New attendance dates and API display
-times use Asia/Kolkata; existing historical `work_date` values are preserved.
+## Setup
 
-Employee data uses `users.id`, `full_name`, `employee_code`, `department`,
-`photo BYTEA`, `photo_content_type`, `face_embedding BYTEA`, and `created_at`.
-Manager authentication retains nullable `email` and `password_hash` columns
-and the `role` discriminator. Attendance contains `id`, `employee_id`,
-`work_date`, `check_in_at`, `check_out_at`, and `source`.
-
-## Windows setup
-
-Python 3.12 is recommended for the native InsightFace/ONNX dependencies.
-From the repository root, create the environment and install backend plus
-face-recognition dependencies:
+Requirements: Python 3.12, PostgreSQL, and Node.js.
 
 ```powershell
 py -3.12 -m venv backend2\.venv
 backend2\.venv\Scripts\python.exe -m pip install -r backend2\requirements-face.txt
-if (!(Test-Path backend2\.env)) { Copy-Item backend2\.env.example backend2\.env }
+Copy-Item backend2\.env.example backend2\.env
+Set-Location frontend
+npm install
 ```
 
-Edit `backend2\.env` with the PostgreSQL URL and unique secrets. Generate
-secrets using:
+Configure `backend2\.env`:
+
+- `DATABASE_URL`
+- `JWT_SECRET` (at least 32 characters)
+- `FACE_ENCRYPTION_KEY` (Fernet key)
+- `CORS_ORIGINS`
+- Manager bootstrap credentials
+
+Generate secrets:
 
 ```powershell
 backend2\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"
 backend2\.venv\Scripts\python.exe -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-Set `JWT_SECRET` to a random value of at least 32 characters and
-`FACE_ENCRYPTION_KEY` to a generated Fernet key. Configure
-`BOOTSTRAP_MANAGER_EMAIL` and `BOOTSTRAP_MANAGER_PASSWORD` (at least 12
-characters) to create the initial manager. Keep the encryption key backed up:
-losing it makes stored face embeddings unreadable. Never commit `.env`.
+For an existing PostgreSQL database, run `database/migrate_face_attendance.sql` before starting the backend.
 
-Run the API from the `backend2` directory:
+## Run
 
 ```powershell
+# API
 Set-Location backend2
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
-```
 
-It serves at `http://localhost:8000`; OpenAPI documentation is at
-`http://localhost:8000/docs`.
-
-In another terminal, from the repository root:
-
-```powershell
+# Frontend - run in another terminal
 Set-Location frontend
-npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`. Set `VITE_API_URL` if the API is hosted elsewhere
-and update `CORS_ORIGINS` to include the frontend origin. Camera access requires
-a secure browser context (localhost is allowed).
+- API: `http://localhost:8000`
+- Swagger UI: `http://localhost:8000/docs`
+- Frontend: `http://localhost:5173`
 
-## APIs
+Set `VITE_API_URL` when the API is hosted elsewhere. Camera access requires localhost or another secure browser context.
 
-| Method | Endpoint | Access |
+## API
+
+| Method | Endpoint | Purpose |
 | --- | --- | --- |
-| `POST` | `/api/auth/login` | Manager or employee login |
-| `POST` | `/api/employees` | Manager; multipart employee details, email, password, and `photo` |
-| `GET` | `/api/employees` | Manager |
-| `GET` | `/api/employees/{id}/photo` | Manager; employee-list photo support |
-| `POST` | `/api/attendance/identify` | Manager; multipart webcam `image`, returns a two-minute recognition token |
-| `POST` | `/api/attendance/record` | Manager; `action` and recognition token from identify |
-| `POST` | `/api/attendance/recognize` | Kiosk; multipart `image` and `action` (`check_in` or `check_out`) |
-| `GET` | `/api/attendance` | Manager |
-| `GET` | `/api/attendance/me` | Employee; only the authenticated employee's history |
-| `GET` | `/health` | Database connectivity |
+| `POST` | `/api/auth/login` | Manager or employee sign-in |
+| `POST` | `/api/employees` | Register a face-enrolled employee |
+| `GET` | `/api/employees` | List employees |
+| `GET` | `/api/employees/{id}/photo` | Get an employee photo |
+| `POST` | `/api/attendance/identify` | Recognize an employee and create a two-minute record token |
+| `POST` | `/api/attendance/record` | Record manager-identified attendance |
+| `POST` | `/api/attendance/recognize` | Public kiosk check-in/check-out recognition |
+| `GET` | `/api/attendance` | Manager attendance records |
+| `GET` | `/api/attendance/me` | Employee attendance history |
+| `GET` | `/health` | Database health |
 
-Unknown faces are not recorded. Duplicate check-ins, check-outs without
-check-in, and duplicate check-outs return HTTP 409. Face uploads must be JPEG,
-PNG, or WebP, no larger than 6 MB, and contain exactly one visible face.
-`FACE_MATCH_THRESHOLD` configures cosine-similarity matching. Attendance
-uses Asia/Kolkata timestamps. The kiosk recognize endpoint and manager-only
-identify/record flow both use the existing face enrollment.
+## Database
 
-The React sign-in screen accepts manager and employee accounts through the same
-login endpoint and routes by the returned role. Manager employee registration
-creates employee login credentials along with face enrollment. The webcam
-identify route requires manager authentication. Its short-lived signed token
-is bound to the manager and recognized employee, and the record route uses that
-token instead of accepting an employee-supplied ID or an uploaded attendance
-photo.
+`users` stores both managers and employees. Employee rows use `role = 'employee'` and may contain a photo and Fernet-encrypted face embedding.
 
-## Tests
+`attendance` stores one row per employee and work date with check-in, check-out, and source. New records use Asia/Kolkata timestamps and display working duration.
 
-Install test dependencies and run the backend integration tests from
-`backend2`:
+Back up the PostgreSQL database and keep the face encryption key safe.
+
+## Test
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+backend2\.venv\Scripts\python.exe -m pip install -r backend2\requirements-dev.txt
+Set-Location backend2
 .\.venv\Scripts\python.exe -m pytest
+Set-Location ..\frontend
+npm run build
 ```
-
-Build the frontend from `frontend` with `npm run build`.
-
-## Manual workflow test
-
-1. Start PostgreSQL, the API, and the frontend; sign in using the configured
-   bootstrap manager credentials.
-2. Register two employees with distinct employee codes and clear photos
-   containing exactly one face each. Confirm both appear in Employees with
-   their photos.
-3. Open Attendance, enable the camera, identify an enrolled employee, and
-   choose **Check in**. Confirm the result shows their name/code and check-in
-   record.
-4. Try checking that employee in again; confirm the API reports a duplicate.
-   Try **Check out** for an employee who has not checked in; confirm it is
-   rejected.
-5. Choose **Check out** for the checked-in employee. Confirm the attendance
-   table shows both times and elapsed hours in Asia/Kolkata.
-6. Present an unknown face; confirm the API reports no match and adds no
-   attendance record.
