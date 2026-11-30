@@ -46,6 +46,30 @@ function initials(name = "") {
   return name.split(/\s+/).slice(0, 2).map((part) => part[0] || "").join("").toUpperCase();
 }
 
+function getBrowserLocation() {
+  if (!navigator.geolocation) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (position) => resolve({
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+      }),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 },
+    );
+  });
+}
+
+function LocationLink({ latitude, longitude, label }) {
+  if (latitude == null || longitude == null) return <span>—</span>;
+  const url = `https://www.google.com/maps?q=${latitude},${longitude}`;
+  return (
+    <a href={url} target="_blank" rel="noreferrer" title="Open location in Google Maps">
+      {label || `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`}
+    </a>
+  );
+}
+
 export default function App() {
   const [session, setSession] = useState(storedSession);
 
@@ -241,7 +265,15 @@ function ManagerDashboard({ session, onSignOut }) {
       {tab === "employees" && (
         <section>
           <PageHeading title="Employees" text={`${employees.length} registered employees`} />
-          <EmployeeList rows={employees} token={session.token} loading={loading} />
+          <EmployeeList
+            rows={employees}
+            token={session.token}
+            loading={loading}
+            onDeleted={async (message) => {
+              setNotice(message);
+              await refresh();
+            }}
+          />
         </section>
       )}
       {tab === "register" && (
@@ -389,9 +421,14 @@ function RecognitionCamera({ token, onRecorded }) {
     setBusy(true);
     setError("");
     try {
+      const location = await getBrowserLocation();
       const body = new FormData();
       body.append("action", action);
       body.append("recognition_token", identified.recognition_token);
+      if (location) {
+        body.append("latitude", String(location.latitude));
+        body.append("longitude", String(location.longitude));
+      }
       const response = await api("/api/attendance/record", {
         method: "POST",
         token,
@@ -492,25 +529,61 @@ function RegistrationForm({ token, onRegistered }) {
   );
 }
 
-function EmployeeList({ rows, token, loading }) {
+function EmployeeList({ rows, token, loading, onDeleted }) {
+  const [deletingId, setDeletingId] = useState(null);
+  const [error, setError] = useState("");
+
+  async function deleteEmployee(employee) {
+    if (!window.confirm(`Delete ${employee.full_name} (${employee.employee_code}) and all their attendance records?`)) {
+      return;
+    }
+
+    setDeletingId(employee.id);
+    setError("");
+    try {
+      await api(`/api/employees/${employee.id}`, {
+        method: "DELETE",
+        token,
+      });
+      await onDeleted(`${employee.full_name} (${employee.employee_code}) was deleted.`);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   if (loading) return <p className="panel empty">Loading employees…</p>;
   if (!rows.length) return <p className="panel empty">No employees are registered yet.</p>;
   return (
-    <div className="panel table-wrap">
-      <table>
-        <thead><tr><th>Photo</th><th>Name</th><th>Employee code</th><th>Department</th></tr></thead>
-        <tbody>
-          {rows.map((employee) => (
-            <tr key={employee.id}>
-              <td><EmployeePhoto employee={employee} token={token} /></td>
-              <td>{employee.full_name}</td>
-              <td>{employee.employee_code}</td>
-              <td>{employee.department}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <>
+      {error && <p className="error page-error" role="alert">{error}</p>}
+      <div className="panel table-wrap">
+        <table>
+          <thead><tr><th>Photo</th><th>Name</th><th>Employee code</th><th>Department</th><th>Action</th></tr></thead>
+          <tbody>
+            {rows.map((employee) => (
+              <tr key={employee.id}>
+                <td><EmployeePhoto employee={employee} token={token} /></td>
+                <td>{employee.full_name}</td>
+                <td>{employee.employee_code}</td>
+                <td>{employee.department}</td>
+                <td>
+                  <button
+                    type="button"
+                    className="button danger"
+                    disabled={deletingId !== null}
+                    onClick={() => deleteEmployee(employee)}
+                  >
+                    {deletingId === employee.id ? "Deleting…" : "Delete"}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -551,7 +624,10 @@ function AttendanceList({ rows, loading }) {
     <div className="panel table-wrap">
       <table>
         <thead>
-          <tr><th>Employee</th><th>Code</th><th>Date</th><th>Check in</th><th>Check out</th><th>Hours</th></tr>
+          <tr>
+            <th>Employee</th><th>Code</th><th>Date</th><th>Check in</th>
+            <th>Check-in location</th><th>Check out</th><th>Check-out location</th><th>Hours</th>
+          </tr>
         </thead>
         <tbody>
           {rows.map((row) => (
@@ -560,7 +636,9 @@ function AttendanceList({ rows, loading }) {
               <td>{row.employee_code}</td>
               <td>{formatDate(row.work_date)}</td>
               <td>{formatTime(row.check_in_at)}</td>
+              <td><LocationLink latitude={row.check_in_latitude} longitude={row.check_in_longitude} /></td>
               <td>{formatTime(row.check_out_at)}</td>
+              <td><LocationLink latitude={row.check_out_latitude} longitude={row.check_out_longitude} /></td>
               <td>{formatDuration(row.working_seconds)}</td>
             </tr>
           ))}

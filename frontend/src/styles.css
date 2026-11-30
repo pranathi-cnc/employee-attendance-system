@@ -81,6 +81,8 @@ input:focus { outline: 2px solid #8fc2a1; outline-offset: 1px; }
 .registration-form { width: min(100%, 560px); display: grid; gap: 16px; padding: 20px; }
 .help-text { margin: -8px 0 0; color: var(--muted); font-size: 12px; }
 .registration-form .button { justify-self: start; }
+.button.danger { border: 1px solid #d8aaa4; color: #a23d32; background: #fff7f5; }
+.button.danger:hover { border-color: #bd756b; background: #fdece8; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
 th, td { padding: 12px 14px; border-bottom: 1px solid #edf1ed; font-size: 13px; }

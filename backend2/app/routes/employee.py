@@ -1,12 +1,12 @@
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from pydantic import EmailStr, TypeAdapter, ValidationError
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.identity import get_face_provider, read_image_upload
-from app.models import Role, User
+from app.models import Attendance, Role, User
 from app.schemas import EmployeeView
 from app.security import hash_password, require_role
 
@@ -94,6 +94,22 @@ def employees(db: Session = Depends(get_db), _: User = manager_user):
         .order_by(User.full_name, User.id)
     ).all()
     return [_employee_view(employee) for employee in rows]
+
+
+@router.delete("/{employee_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_employee(
+    employee_id: int,
+    db: Session = Depends(get_db),
+    _: User = manager_user,
+):
+    employee = db.get(User, employee_id)
+    if employee is None or employee.role != Role.employee:
+        raise HTTPException(status_code=404, detail="Employee not found")
+
+    db.execute(delete(Attendance).where(Attendance.employee_id == employee_id))
+    db.delete(employee)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{employee_id}/photo")

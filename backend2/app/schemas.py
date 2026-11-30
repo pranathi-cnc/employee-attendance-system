@@ -46,6 +46,10 @@ class AttendanceView(BaseModel):
     work_date: date
     check_in_at: datetime
     check_out_at: datetime | None
+    check_in_latitude: float | None
+    check_in_longitude: float | None
+    check_out_latitude: float | None
+    check_out_longitude: float | None
     working_seconds: int
     source: str
 

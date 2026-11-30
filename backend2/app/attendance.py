@@ -18,7 +18,14 @@ def _local_time(value: datetime) -> datetime:
     return value.astimezone(ATTENDANCE_TIMEZONE)
 
 
-def record_attendance(db: Session, employee: User, action: str, source: str) -> AttendanceView:
+def record_attendance(
+    db: Session,
+    employee: User,
+    action: str,
+    source: str,
+    latitude: float | None = None,
+    longitude: float | None = None,
+) -> AttendanceView:
     now = datetime.now(ATTENDANCE_TIMEZONE)
     work_date = now.date()
     record = db.scalar(
@@ -33,6 +40,8 @@ def record_attendance(db: Session, employee: User, action: str, source: str) -> 
             employee_id=employee.id,
             work_date=work_date,
             check_in_at=now,
+            check_in_latitude=latitude,
+            check_in_longitude=longitude,
             source=source,
         )
         db.add(record)
@@ -42,6 +51,8 @@ def record_attendance(db: Session, employee: User, action: str, source: str) -> 
         if record.check_out_at is not None:
             raise HTTPException(status_code=409, detail="This employee has already checked out today")
         record.check_out_at = now
+        record.check_out_latitude = latitude
+        record.check_out_longitude = longitude
     else:
         raise HTTPException(status_code=422, detail="Action must be check_in or check_out")
 
@@ -68,6 +79,10 @@ def attendance_view(record: Attendance, employee: User) -> AttendanceView:
         work_date=record.work_date,
         check_in_at=check_in_at,
         check_out_at=check_out_at,
+        check_in_latitude=record.check_in_latitude,
+        check_in_longitude=record.check_in_longitude,
+        check_out_latitude=record.check_out_latitude,
+        check_out_longitude=record.check_out_longitude,
         working_seconds=max(seconds, 0),
         source=record.source,
     )

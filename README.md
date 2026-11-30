@@ -10,6 +10,7 @@ Face-based employee attendance application with FastAPI, PostgreSQL, React, and 
 - Webcam check-in and check-out with duplicate and unknown-face checks.
 - Manager-recognized attendance with short-lived signed tokens.
 - Asia/Kolkata work dates and working-hours calculation.
+- Check-in and check-out location coordinates in attendance records.
 - Separate manager and employee dashboards.
 
 ## Run

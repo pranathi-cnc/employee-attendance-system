@@ -19,6 +19,19 @@ manager_user = Depends(require_role(Role.manager))
 employee_user = Depends(require_role(Role.employee))
 
 
+def attendance_location(
+    latitude: float | None,
+    longitude: float | None,
+) -> tuple[float | None, float | None]:
+    if (latitude is None) != (longitude is None):
+        raise HTTPException(status_code=422, detail="Latitude and longitude must be provided together")
+    if latitude is not None and not (-90 <= latitude <= 90):
+        raise HTTPException(status_code=422, detail="Latitude must be between -90 and 90")
+    if longitude is not None and not (-180 <= longitude <= 180):
+        raise HTTPException(status_code=422, detail="Longitude must be between -180 and 180")
+    return latitude, longitude
+
+
 @router.post("/identify", response_model=IdentifiedEmployeeView)
 async def identify_employee(
     image: UploadFile = File(...),
@@ -59,6 +72,8 @@ async def identify_employee(
 def record_identified_attendance(
     action: Literal["check_in", "check_out"] = Form(...),
     recognition_token: str = Form(...),
+    latitude: float | None = Form(default=None),
+    longitude: float | None = Form(default=None),
     manager: User = Depends(require_role(Role.manager)),
     db: Session = Depends(get_db),
 ):
@@ -84,7 +99,8 @@ def record_identified_attendance(
     if employee is None or employee.role != Role.employee:
         raise HTTPException(status_code=401, detail="Recognized employee is no longer available")
 
-    attendance = record_attendance(db, employee, action, "camera")
+    latitude, longitude = attendance_location(latitude, longitude)
+    attendance = record_attendance(db, employee, action, "camera", latitude, longitude)
     return RecognitionResponse(
         employee_id=employee.id,
         employee_name=employee.full_name,
@@ -98,6 +114,8 @@ def record_identified_attendance(
 async def recognize_attendance(
     action: Literal["check_in", "check_out"] = Form(...),
     image: UploadFile = File(...),
+    latitude: float | None = Form(default=None),
+    longitude: float | None = Form(default=None),
     db: Session = Depends(get_db),
 ):
     image_bytes = await read_image_upload(image)
@@ -111,7 +129,8 @@ async def recognize_attendance(
     if employee is None:
         raise HTTPException(status_code=404, detail="No matching employee was found")
 
-    attendance = record_attendance(db, employee, action, "camera")
+    latitude, longitude = attendance_location(latitude, longitude)
+    attendance = record_attendance(db, employee, action, "camera", latitude, longitude)
     return RecognitionResponse(
         employee_id=employee.id,
         employee_name=employee.full_name,
