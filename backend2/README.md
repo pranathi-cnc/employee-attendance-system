@@ -45,6 +45,8 @@ backend2\.venv\Scripts\python.exe -c "from cryptography.fernet import Fernet; pr
 
 For an existing PostgreSQL database, run `database/migrate_face_attendance.sql` before starting the backend.
 
+The migration creates default shifts, assigns Shift 1 to existing employees, adds a 10-minute grace-period setting, and extends attendance records with shift/status/location fields. It is repeatable and preserves existing records.
+
 ## Run
 
 ```powershell

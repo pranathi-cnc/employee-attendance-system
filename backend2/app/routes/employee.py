@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.identity import get_face_provider, read_image_upload
-from app.models import Attendance, Role, User
+from app.models import Attendance, Role, Shift, ShiftAdjustment, User
 from app.schemas import EmployeeView
 from app.security import hash_password, require_role
 
@@ -21,6 +21,8 @@ def _employee_view(employee: User) -> EmployeeView:
         full_name=employee.full_name,
         employee_code=employee.employee_code,
         department=employee.department,
+        shift_id=employee.shift_id,
+        shift_name=employee.shift.shift_name if employee.shift else None,
         photo_url=f"/api/employees/{employee.id}/photo" if employee.photo else None,
         created_at=employee.created_at,
     )
@@ -33,6 +35,7 @@ async def register_employee(
     department: str = Form(default="General"),
     email: str = Form(...),
     password: str = Form(...),
+    shift_id: int = Form(...),
     photo: UploadFile = File(...),
     db: Session = Depends(get_db),
     _: User = manager_user,
@@ -57,6 +60,9 @@ async def register_employee(
         raise HTTPException(status_code=409, detail="This employee code is already registered")
     if db.scalar(select(User.id).where(User.email == email)) is not None:
         raise HTTPException(status_code=409, detail="This email address is already registered")
+    shift = db.get(Shift, shift_id)
+    if shift is None:
+        raise HTTPException(status_code=422, detail="A valid shift must be selected")
 
     image_bytes = await read_image_upload(photo)
     provider = get_face_provider()
@@ -71,6 +77,7 @@ async def register_employee(
         photo=image_bytes,
         photo_content_type=photo.content_type,
         face_embedding=provider.encrypt_embedding(embedding),
+        shift_id=shift.id,
     )
     db.add(employee)
     try:
@@ -107,6 +114,7 @@ def delete_employee(
         raise HTTPException(status_code=404, detail="Employee not found")
 
     db.execute(delete(Attendance).where(Attendance.employee_id == employee_id))
+    db.execute(delete(ShiftAdjustment).where(ShiftAdjustment.employee_id == employee_id))
     db.delete(employee)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

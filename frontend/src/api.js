@@ -7,7 +7,14 @@ export async function api(path, { token, ...options } = {}) {
     headers.set("Content-Type", "application/json");
     options.body = JSON.stringify(options.body);
   }
-  const response = await fetch(`${API_URL}${path}`, { ...options, headers });
+  let response;
+  try {
+    response = await fetch(`${API_URL}${path}`, { ...options, headers });
+  } catch {
+    throw new Error(
+      `Cannot reach the API at ${API_URL}. Start the backend and verify it is accessible.`
+    );
+  }
   if (!response.ok) {
     const data = await response.json().catch(() => null);
     const detail = Array.isArray(data?.detail)

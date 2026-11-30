@@ -1,5 +1,6 @@
 import os
 import tempfile
+from datetime import datetime, time, timezone
 from pathlib import Path
 from types import MethodType
 
@@ -19,6 +20,7 @@ os.environ["BOOTSTRAP_MANAGER_EMAIL"] = "manager@example.com"
 os.environ["BOOTSTRAP_MANAGER_PASSWORD"] = "test-manager-password"
 
 from app.database import SessionLocal
+from app.attendance import attendance_status
 from app.identity import FaceRecognitionProvider
 from app.main import app
 from app.models import User
@@ -51,7 +53,7 @@ def test_employee_registration_and_attendance_recognition(client: TestClient, mo
     monkeypatch.setattr("app.routes.manager.get_face_provider", lambda: provider)
 
     assert client.get("/health").json() == {"status": "ok"}
-    assert client.get("/api/employees").status_code == 403
+    assert client.get("/api/employees").status_code == 401
     assert client.post("/api/attendance/recognize", data={"action": "check_in"}).status_code == 422
 
     manager_login = client.post(
@@ -69,6 +71,7 @@ def test_employee_registration_and_attendance_recognition(client: TestClient, mo
         email=None,
         password="employee-password",
     ):
+        default_shift = client.get("/api/shifts", headers=manager_headers).json()[0]
         return client.post(
             "/api/employees",
             headers=manager_headers,
@@ -78,6 +81,7 @@ def test_employee_registration_and_attendance_recognition(client: TestClient, mo
                 "department": "Design",
                 "email": email or f"{code.lower()}@example.com",
                 "password": password,
+                "shift_id": str(default_shift["id"]),
             },
             files={"photo": ("employee.jpg", image, content_type)},
         )
@@ -125,11 +129,12 @@ def test_employee_registration_and_attendance_recognition(client: TestClient, mo
 
     people = client.get("/api/employees", headers=manager_headers).json()
     assert [person["employee_code"] for person in people] == ["EMP-200", "EMP-100"]
+    assert all(person["shift_id"] is not None for person in people)
     employee_one = next(person for person in people if person["employee_code"] == "EMP-100")
     photo_response = client.get(employee_one["photo_url"], headers=manager_headers)
     assert photo_response.content == b"employee-one-photo"
     assert photo_response.headers["content-type"] == "image/jpeg"
-    assert client.get(employee_one["photo_url"]).status_code == 403
+    assert client.get(employee_one["photo_url"]).status_code == 401
 
     def recognize(action, image, latitude=None, longitude=None):
         data = {"action": action}
@@ -171,10 +176,33 @@ def test_employee_registration_and_attendance_recognition(client: TestClient, mo
     assert len(records.json()) == 1
     assert records.json()[0]["working_seconds"] >= 0
 
+    shifts = client.get("/api/shifts", headers=manager_headers)
+    assert shifts.status_code == 200
+    assert [shift["shift_name"] for shift in shifts.json()] == ["Shift 1", "Shift 2", "Shift 3"]
+    employee_two_shift = shifts.json()[1]
+    assigned = client.put(
+        f"/api/employees/{employee_one['id']}/shift",
+        headers=manager_headers,
+        json={"shift_id": employee_two_shift["id"]},
+    )
+    assert assigned.status_code == 200
+    assert assigned.json()["id"] == employee_two_shift["id"]
+    assert client.put(
+        "/api/grace-period",
+        headers=manager_headers,
+        json={"grace_period_minutes": 10},
+    ).status_code == 200
+    with SessionLocal() as db:
+        scheduled_start = time(9, 30)
+        scheduled_end = time(18, 0)
+        check_in = datetime(2026, 12, 1, 9, 38, tzinfo=timezone.utc)
+        check_out = datetime(2026, 12, 1, 18, 8, tzinfo=timezone.utc)
+        assert attendance_status(db, check_in, check_out, scheduled_start, scheduled_end) == "Present"
+
     assert client.post(
         "/api/attendance/identify",
         files={"image": ("camera.jpg", b"employee-two-live", "image/jpeg")},
-    ).status_code == 403
+    ).status_code == 401
     assert client.post(
         "/api/attendance/identify",
         headers=manager_headers,
@@ -251,8 +279,61 @@ def test_employee_registration_and_attendance_recognition(client: TestClient, mo
     assert len(personal_history.json()) == 1
     assert personal_history.json()[0]["employee_code"] == "EMP-100"
 
+    employee_two_login = client.post(
+        "/api/auth/login",
+        json={"email": "EMP-200@EXAMPLE.COM", "password": "employee-password"},
+    )
+    employee_two_headers = {"Authorization": f"Bearer {employee_two_login.json()['access_token']}"}
+    adjustment = client.post(
+        "/api/shift-adjustments",
+        headers=employee_two_headers,
+        json={
+            "attendance_date": "2026-12-01",
+            "requested_start_time": "08:00:00",
+            "requested_end_time": "16:30:00",
+            "reason": "Personal appointment",
+        },
+    )
+    assert adjustment.status_code == 201
+    adjustment_id = adjustment.json()["id"]
+    assert client.post(
+        f"/api/shift-adjustments/{adjustment_id}/approve",
+        headers=manager_headers,
+        json={"manager_comment": "Approved"},
+    ).status_code == 200
+    history = client.get("/api/my-shift-adjustments", headers=employee_two_headers)
+    assert history.status_code == 200
+    assert history.json()[0]["status"] == "approved"
+    duplicate = client.post(
+        "/api/shift-adjustments",
+        headers=employee_two_headers,
+        json={
+            "attendance_date": "2026-12-01",
+            "requested_start_time": "08:30:00",
+            "requested_end_time": "17:00:00",
+            "reason": "Duplicate request",
+        },
+    )
+    assert duplicate.status_code == 409
+    second_request = client.post(
+        "/api/shift-adjustments",
+        headers=employee_headers,
+        json={
+            "attendance_date": "2026-12-02",
+            "requested_start_time": "10:00:00",
+            "requested_end_time": "18:30:00",
+            "reason": "Late shift request",
+        },
+    )
+    assert second_request.status_code == 201
+    assert client.post(
+        f"/api/shift-adjustments/{second_request.json()['id']}/reject",
+        headers=manager_headers,
+        json={"manager_comment": "Original schedule must remain"},
+    ).status_code == 200
+
     assert client.delete(f"/api/employees/{employee_one['id']}", headers=employee_headers).status_code == 403
-    assert client.delete(f"/api/employees/{employee_one['id']}").status_code == 403
+    assert client.delete(f"/api/employees/{employee_one['id']}").status_code == 401
     deleted = client.delete(f"/api/employees/{employee_one['id']}", headers=manager_headers)
     assert deleted.status_code == 204
     assert client.delete(f"/api/employees/{employee_one['id']}", headers=manager_headers).status_code == 404

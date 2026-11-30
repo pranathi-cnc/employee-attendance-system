@@ -6,6 +6,8 @@ const tabs = [
   ["attendance", "Attendance"],
   ["employees", "Employees"],
   ["register", "Register employee"],
+  ["shifts", "Shifts"],
+  ["adjustments", "Adjustment requests"],
 ];
 
 function storedSession() {
@@ -40,6 +42,13 @@ function formatDate(value) {
 
 function formatDuration(seconds) {
   return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+}
+
+function formatTimeOnly(value) {
+  if (!value) return "—";
+  const [hours, minutes] = value.split(":").map(Number);
+  const date = new Date(2000, 0, 1, hours, minutes);
+  return new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(date);
 }
 
 function initials(name = "") {
@@ -208,6 +217,9 @@ function ManagerDashboard({ session, onSignOut }) {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [pageError, setPageError] = useState("");
+  const [shifts, setShifts] = useState([]);
+  const [adjustments, setAdjustments] = useState([]);
+  const [gracePeriod, setGracePeriod] = useState(10);
 
   async function refresh() {
     setLoading(true);
@@ -217,8 +229,16 @@ function ManagerDashboard({ session, onSignOut }) {
         api("/api/employees", { token: session.token }),
         api("/api/attendance", { token: session.token }),
       ]);
+      const [shiftRows, adjustmentRows, grace] = await Promise.all([
+        api("/api/shifts", { token: session.token }),
+        api("/api/shift-adjustments", { token: session.token }),
+        api("/api/grace-period", { token: session.token }),
+      ]);
       setEmployees(people);
       setAttendance(records);
+      setShifts(shiftRows);
+      setAdjustments(adjustmentRows);
+      setGracePeriod(grace.grace_period_minutes);
     } catch (error) {
       if (error.status === 401) onSignOut();
       else setPageError(error.message);
@@ -281,9 +301,35 @@ function ManagerDashboard({ session, onSignOut }) {
           <PageHeading title="Register employee" text="Employee details and a valid single-face photo are required for enrollment." />
           <RegistrationForm
             token={session.token}
+            shifts={shifts}
             onRegistered={async (message) => {
               setNotice(message);
               setTab("employees");
+              await refresh();
+            }}
+          />
+        </section>
+      )}
+      {tab === "shifts" && (
+        <section>
+          <PageHeading title="Shift management" text="Create shifts, edit timings, and assign employees." />
+          <ShiftManager
+            token={session.token}
+            shifts={shifts}
+            employees={employees}
+            gracePeriod={gracePeriod}
+            onChanged={refresh}
+          />
+        </section>
+      )}
+      {tab === "adjustments" && (
+        <section>
+          <PageHeading title="Shift adjustment requests" text="Approve or reject date-specific shift changes." />
+          <AdjustmentManager
+            token={session.token}
+            adjustments={adjustments}
+            onChanged={async (message) => {
+              setNotice(message);
               await refresh();
             }}
           />
@@ -295,14 +341,27 @@ function ManagerDashboard({ session, onSignOut }) {
 
 function EmployeeDashboard({ session, onSignOut }) {
   const [attendance, setAttendance] = useState([]);
+  const [assignedShift, setAssignedShift] = useState(null);
+  const [adjustments, setAdjustments] = useState([]);
+  const [gracePeriod, setGracePeriod] = useState(10);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
     let active = true;
-    api("/api/attendance/me", { token: session.token })
-      .then((records) => {
-        if (active) setAttendance(records);
+    Promise.all([
+      api("/api/attendance/me", { token: session.token }),
+      api("/api/my-shift", { token: session.token }),
+      api("/api/my-shift-adjustments", { token: session.token }),
+      api("/api/grace-period", { token: session.token }),
+    ])
+      .then(([records, shift, requests, grace]) => {
+        if (active) {
+          setAttendance(records);
+          setAssignedShift(shift);
+          setAdjustments(requests);
+          setGracePeriod(grace.grace_period_minutes);
+        }
       })
       .catch((requestError) => {
         if (!active) return;
@@ -331,6 +390,26 @@ function EmployeeDashboard({ session, onSignOut }) {
             <div><dt>Email</dt><dd>{session.user.email}</dd></div>
           </dl>
         </div>
+        {assignedShift && (
+          <div className="panel profile-card">
+            <div>
+              <p className="eyebrow">MY ASSIGNED SHIFT</p>
+              <h3>{assignedShift.shift_name}</h3>
+              <p>{formatTimeOnly(assignedShift.start_time)} - {formatTimeOnly(assignedShift.end_time)}</p>
+              <p className="help-text">Grace period: {gracePeriod} minutes</p>
+            </div>
+          </div>
+        )}
+        <PageHeading title="Shift adjustment request" text="Request date-specific start and end times." />
+        <ShiftAdjustmentForm
+          token={session.token}
+          assignedShift={assignedShift}
+          onSubmitted={async () => {
+            setAdjustments(await api("/api/my-shift-adjustments", { token: session.token }));
+          }}
+        />
+        <PageHeading title="Adjustment request history" text="Your pending, approved, and rejected requests." />
+        <AdjustmentHistory adjustments={adjustments} />
         <PageHeading title="Attendance history" text="Your check-in and check-out records, newest first." />
         {error && <p className="error page-error" role="alert">{error}</p>}
         <AttendanceList rows={attendance} loading={loading} />
@@ -490,7 +569,7 @@ function RecognitionCamera({ token, onRecorded }) {
   );
 }
 
-function RegistrationForm({ token, onRegistered }) {
+function RegistrationForm({ token, shifts, onRegistered }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -521,6 +600,17 @@ function RegistrationForm({ token, onRegistered }) {
       <label>Department<input name="department" maxLength="120" placeholder="General" /></label>
       <label>Email<input name="email" type="email" autoComplete="email" required maxLength="320" /></label>
       <label>Password<input name="password" type="password" autoComplete="new-password" required maxLength="128" /></label>
+      <label>
+        Assigned shift
+        <select name="shift_id" required>
+          <option value="">Select shift</option>
+          {shifts.map((shift) => (
+            <option key={shift.id} value={shift.id}>
+              {shift.shift_name} ({formatTimeOnly(shift.start_time)} - {formatTimeOnly(shift.end_time)})
+            </option>
+          ))}
+        </select>
+      </label>
       <label>Employee photo<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
       <p className="help-text">Use a clear JPEG, PNG, or WebP image with exactly one visible face (maximum 6 MB). Attendance uses the live webcam, not this photo.</p>
       {error && <p className="error" role="alert">{error}</p>}
@@ -617,6 +707,230 @@ function EmployeePhoto({ employee, token }) {
   return <span className="employee-initials">{initials(employee.full_name)}</span>;
 }
 
+function ShiftManager({ token, shifts, employees, gracePeriod, onChanged }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [editingId, setEditingId] = useState("");
+
+  async function saveShift(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const form = new FormData(event.currentTarget);
+      const payload = {
+        shift_name: form.get("shift_name"),
+        start_time: form.get("start_time"),
+        end_time: form.get("end_time"),
+      };
+      await api(editingId ? `/api/shifts/${editingId}` : "/api/shifts", {
+        method: editingId ? "PUT" : "POST",
+        token,
+        body: payload,
+      });
+      event.currentTarget.reset();
+      setEditingId("");
+      await onChanged();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function assignShift(employeeId, shiftId) {
+    setError("");
+    try {
+      await api(`/api/employees/${employeeId}/shift`, {
+        method: "PUT",
+        token,
+        body: { shift_id: Number(shiftId) },
+      });
+      await onChanged();
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  }
+
+  async function updateGrace(event) {
+    event.preventDefault();
+    setError("");
+    try {
+      await api("/api/grace-period", {
+        method: "PUT",
+        token,
+        body: { grace_period_minutes: Number(new FormData(event.currentTarget).get("grace")) },
+      });
+      await onChanged();
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  }
+
+  return (
+    <>
+      {error && <p className="error page-error" role="alert">{error}</p>}
+      <form key={editingId || "new"} className="panel registration-form" onSubmit={saveShift}>
+        <label>Shift name<input name="shift_name" required maxLength="80" defaultValue={editingId ? shifts.find((shift) => String(shift.id) === editingId)?.shift_name || "" : ""} /></label>
+        <label>Start time<input name="start_time" type="time" required defaultValue={editingId ? shifts.find((shift) => String(shift.id) === editingId)?.start_time || "" : ""} /></label>
+        <label>End time<input name="end_time" type="time" required defaultValue={editingId ? shifts.find((shift) => String(shift.id) === editingId)?.end_time || "" : ""} /></label>
+        {editingId && (
+          <button type="button" className="button secondary" onClick={() => setEditingId("")}>Cancel edit</button>
+        )}
+        <button className="button primary" disabled={busy}>{busy ? "Saving…" : editingId ? "Update shift" : "Create shift"}</button>
+      </form>
+      <div className="panel table-wrap">
+        <table>
+          <thead><tr><th>Shift</th><th>Start</th><th>End</th><th>Action</th></tr></thead>
+          <tbody>
+            {shifts.map((shift) => (
+              <tr key={shift.id}>
+                <td>{shift.shift_name}</td>
+                <td>{formatTimeOnly(shift.start_time)}</td>
+                <td>{formatTimeOnly(shift.end_time)}</td>
+                <td><button type="button" className="button secondary" onClick={() => setEditingId(String(shift.id))}>Edit</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <form className="panel registration-form" onSubmit={updateGrace}>
+        <label>Grace period (minutes)<input name="grace" type="number" min="0" max="120" defaultValue={gracePeriod} required /></label>
+        <button className="button primary">Save grace period</button>
+      </form>
+      <div className="panel table-wrap">
+        <table>
+          <thead><tr><th>Employee</th><th>Code</th><th>Assigned shift</th></tr></thead>
+          <tbody>
+            {employees.map((employee) => (
+              <tr key={employee.id}>
+                <td>{employee.full_name}</td>
+                <td>{employee.employee_code}</td>
+                <td>
+                  <select value={employee.shift_id || ""} onChange={(event) => assignShift(employee.id, event.target.value)}>
+                    {shifts.map((shift) => <option key={shift.id} value={shift.id}>{shift.shift_name}</option>)}
+                  </select>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+function AdjustmentManager({ token, adjustments, onChanged }) {
+  const [error, setError] = useState("");
+  async function decide(request, action) {
+    const comment = window.prompt("Optional manager comment:", "") ?? "";
+    setError("");
+    try {
+      await api(`/api/shift-adjustments/${request.id}/${action}`, {
+        method: "POST",
+        token,
+        body: { manager_comment: comment || null },
+      });
+      await onChanged(`${request.employee_name}'s shift adjustment was ${action}d.`);
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  }
+  return (
+    <>
+      {error && <p className="error page-error" role="alert">{error}</p>}
+      <div className="panel table-wrap">
+        <table>
+          <thead><tr><th>Employee</th><th>Date</th><th>Original</th><th>Requested</th><th>Reason</th><th>Status</th><th>Comment</th><th>Action</th></tr></thead>
+          <tbody>
+            {adjustments.map((request) => (
+              <tr key={request.id}>
+                <td>{request.employee_name}</td>
+                <td>{formatDate(request.attendance_date)}</td>
+                <td>{request.original_shift_name}</td>
+                <td>{formatTimeOnly(request.requested_start_time)} - {formatTimeOnly(request.requested_end_time)}</td>
+                <td>{request.reason}</td>
+                <td>{request.status}</td>
+                <td>{request.manager_comment || "—"}</td>
+                <td>
+                  {request.status === "pending" && (
+                    <>
+                      <button className="button primary" onClick={() => decide(request, "approve")}>Approve</button>{" "}
+                      <button className="button danger" onClick={() => decide(request, "reject")}>Reject</button>
+                    </>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+function ShiftAdjustmentForm({ token, assignedShift, onSubmitted }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const form = new FormData(event.currentTarget);
+      await api("/api/shift-adjustments", {
+        method: "POST",
+        token,
+        body: {
+          attendance_date: form.get("attendance_date"),
+          requested_start_time: form.get("requested_start_time"),
+          requested_end_time: form.get("requested_end_time"),
+          reason: form.get("reason"),
+        },
+      });
+      event.currentTarget.reset();
+      await onSubmitted();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="panel registration-form" onSubmit={submit}>
+      {assignedShift && <p className="help-text">Assigned shift: {assignedShift.shift_name} ({formatTimeOnly(assignedShift.start_time)} - {formatTimeOnly(assignedShift.end_time)})</p>}
+      <label>Attendance date<input name="attendance_date" type="date" required /></label>
+      <label>Requested start time<input name="requested_start_time" type="time" required /></label>
+      <label>Requested end time<input name="requested_end_time" type="time" required /></label>
+      <label>Reason<textarea name="reason" minLength="3" maxLength="500" required /></label>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="button primary" disabled={busy}>{busy ? "Submitting…" : "Submit request"}</button>
+    </form>
+  );
+}
+
+function AdjustmentHistory({ adjustments }) {
+  if (!adjustments.length) return <p className="panel empty">No adjustment requests.</p>;
+  return (
+    <div className="panel table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Requested</th><th>Reason</th><th>Status</th><th>Manager comment</th></tr></thead>
+        <tbody>
+          {adjustments.map((request) => (
+            <tr key={request.id}>
+              <td>{formatDate(request.attendance_date)}</td>
+              <td>{formatTimeOnly(request.requested_start_time)} - {formatTimeOnly(request.requested_end_time)}</td>
+              <td>{request.reason}</td>
+              <td>{request.status}</td>
+              <td>{request.manager_comment || "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function AttendanceList({ rows, loading }) {
   if (loading) return <p className="panel empty">Loading attendance…</p>;
   if (!rows.length) return <p className="panel empty">No attendance records yet.</p>;
@@ -626,7 +940,8 @@ function AttendanceList({ rows, loading }) {
         <thead>
           <tr>
             <th>Employee</th><th>Code</th><th>Date</th><th>Check in</th>
-            <th>Check-in location</th><th>Check out</th><th>Check-out location</th><th>Hours</th>
+            <th>Check-in location</th><th>Check out</th><th>Check-out location</th>
+            <th>Scheduled start</th><th>Scheduled end</th><th>Attendance status</th><th>Hours</th>
           </tr>
         </thead>
         <tbody>
@@ -639,6 +954,9 @@ function AttendanceList({ rows, loading }) {
               <td><LocationLink latitude={row.check_in_latitude} longitude={row.check_in_longitude} /></td>
               <td>{formatTime(row.check_out_at)}</td>
               <td><LocationLink latitude={row.check_out_latitude} longitude={row.check_out_longitude} /></td>
+              <td>{formatTimeOnly(row.scheduled_start_time)}</td>
+              <td>{formatTimeOnly(row.scheduled_end_time)}</td>
+              <td>{row.attendance_status || "Incomplete"}</td>
               <td>{formatDuration(row.working_seconds)}</td>
             </tr>
           ))}

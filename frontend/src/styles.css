@@ -38,6 +38,8 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 label { display: grid; gap: 7px; color: #415349; font-size: 13px; font-weight: 600; }
 input { width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid #ccd9cf; border-radius: 7px; color: #22352a; background: #fff; }
 input:focus { outline: 2px solid #8fc2a1; outline-offset: 1px; }
+select, textarea { width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid #ccd9cf; border-radius: 7px; color: #22352a; background: #fff; }
+textarea { min-height: 90px; resize: vertical; }
 .button { min-height: 39px; display: inline-flex; align-items: center; justify-content: center; padding: 8px 14px; border: 1px solid transparent; border-radius: 7px; font-size: 13px; font-weight: 650; }
 .button.primary { color: #fff; background: var(--green); }
 .button.primary:hover:not(:disabled) { background: var(--green-dark); }
