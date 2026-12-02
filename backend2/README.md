@@ -12,6 +12,7 @@ FastAPI, PostgreSQL, SQLAlchemy, React, Vite, OpenCV, and InsightFace attendance
 - One check-in/check-out record per employee per Asia/Kolkata work date.
 - Check-in and check-out latitude/longitude when browser location is available.
 - Employee attendance history and manager attendance dashboard.
+- Employee shift adjustment requests with manager approval or rejection.
 - Duplicate check-in/check-out and unknown-face validation.
 
 Face recognition requires a clear JPEG, PNG, or WebP image with exactly one face. The system provides no liveness/anti-spoofing protection.

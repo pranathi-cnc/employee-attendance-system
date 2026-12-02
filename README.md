@@ -12,6 +12,7 @@ Face-based employee attendance application with FastAPI, PostgreSQL, React, and 
 - Asia/Kolkata work dates and working-hours calculation.
 - Check-in and check-out location coordinates in attendance records.
 - Separate manager and employee dashboards.
+- Manager approval or rejection for shift adjustments.
 
 ## Run
 
