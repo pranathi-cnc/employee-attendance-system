@@ -1,6 +1,7 @@
 from collections.abc import Generator
 
 from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import get_settings
@@ -88,3 +89,96 @@ def ensure_shift_columns() -> None:
                     """
                 )
             )
+
+
+def ensure_leave_request_columns(database_engine: Engine = engine) -> None:
+    inspector = inspect(database_engine)
+    if "leave_requests" not in inspector.get_table_names():
+        return
+
+    existing = {
+        column["name"] for column in inspector.get_columns("leave_requests")
+    }
+    definitions = {
+        "manager_id": "INTEGER",
+        "manager_comment": "VARCHAR(1000)",
+        "request_type": "VARCHAR(20) NOT NULL DEFAULT 'leave'",
+        "decided_at": (
+            "TIMESTAMP WITH TIME ZONE"
+            if database_engine.dialect.name == "postgresql"
+            else "DATETIME"
+        ),
+    }
+    with database_engine.begin() as connection:
+        for column, definition in definitions.items():
+            if column not in existing:
+                connection.execute(
+                    text(f"ALTER TABLE leave_requests ADD COLUMN {column} {definition}")
+                )
+
+        if "reviewed_by" in existing:
+            connection.execute(
+                text(
+                    """
+                    UPDATE leave_requests
+                    SET manager_id = reviewed_by
+                    WHERE manager_id IS NULL AND reviewed_by IS NOT NULL
+                    """
+                )
+            )
+        if "manager_note" in existing:
+            connection.execute(
+                text(
+                    """
+                    UPDATE leave_requests
+                    SET manager_comment = manager_note
+                    WHERE manager_comment IS NULL AND manager_note IS NOT NULL
+                    """
+                )
+            )
+
+        if database_engine.dialect.name == "postgresql":
+            foreign_keys = inspector.get_foreign_keys("leave_requests")
+            has_employee_foreign_key = any(
+                key["constrained_columns"] == ["employee_id"]
+                and key["referred_table"] == "users"
+                for key in foreign_keys
+            )
+            has_manager_foreign_key = any(
+                key["constrained_columns"] == ["manager_id"]
+                and key["referred_table"] == "users"
+                for key in foreign_keys
+            )
+            if not has_employee_foreign_key:
+                connection.execute(
+                    text(
+                        """
+                        ALTER TABLE leave_requests
+                        ADD CONSTRAINT fk_leave_requests_employee_id
+                        FOREIGN KEY (employee_id) REFERENCES users(id) ON DELETE CASCADE
+                        """
+                    )
+                )
+            if not has_manager_foreign_key:
+                connection.execute(
+                    text(
+                        """
+                        ALTER TABLE leave_requests
+                        ADD CONSTRAINT fk_leave_requests_manager_id
+                        FOREIGN KEY (manager_id) REFERENCES users(id) ON DELETE SET NULL
+                        """
+                    )
+                )
+
+        connection.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_leave_requests_start_date "
+                "ON leave_requests(start_date)"
+            )
+        )
+        connection.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_leave_requests_end_date "
+                "ON leave_requests(end_date)"
+            )
+        )

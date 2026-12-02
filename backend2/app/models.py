@@ -1,7 +1,7 @@
 import enum
 from datetime import date, datetime, time
 
-from sqlalchemy import Date, DateTime, Enum, Float, ForeignKey, LargeBinary, String, Time, UniqueConstraint, func
+from sqlalchemy import Date, DateTime, Enum, Float, ForeignKey, Integer, LargeBinary, String, Time, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -13,6 +13,12 @@ class Role(str, enum.Enum):
 
 
 class AdjustmentStatus(str, enum.Enum):
+    pending = "pending"
+    approved = "approved"
+    rejected = "rejected"
+
+
+class LeaveStatus(str, enum.Enum):
     pending = "pending"
     approved = "approved"
     rejected = "rejected"
@@ -38,6 +44,10 @@ class User(Base):
     shift: Mapped["Shift | None"] = relationship(back_populates="employees")
     adjustment_requests: Mapped[list["ShiftAdjustment"]] = relationship(
         foreign_keys="ShiftAdjustment.employee_id",
+        back_populates="employee",
+    )
+    leave_requests: Mapped[list["LeaveRequest"]] = relationship(
+        foreign_keys="LeaveRequest.employee_id",
         back_populates="employee",
     )
 
@@ -81,6 +91,34 @@ class ShiftAdjustment(Base):
     employee: Mapped[User] = relationship(foreign_keys=[employee_id], back_populates="adjustment_requests")
     manager: Mapped[User | None] = relationship(foreign_keys=[manager_id])
     original_shift: Mapped["Shift"] = relationship()
+
+
+class LeaveRequest(Base):
+    __tablename__ = "leave_requests"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    start_date: Mapped[date] = mapped_column(Date, index=True)
+    end_date: Mapped[date] = mapped_column(Date, index=True)
+    reason: Mapped[str] = mapped_column(String(1000))
+    request_type: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="leave",
+        server_default="leave",
+    )
+    status: Mapped[LeaveStatus] = mapped_column(
+        Enum(LeaveStatus, name="leave_status"),
+        default=LeaveStatus.pending,
+        server_default=LeaveStatus.pending.value,
+    )
+    manager_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    manager_comment: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    employee: Mapped[User] = relationship(foreign_keys=[employee_id], back_populates="leave_requests")
+    manager: Mapped[User | None] = relationship(foreign_keys=[manager_id])
 
 
 class SystemSetting(Base):

@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.identity import get_face_provider, read_image_upload
-from app.models import Attendance, Role, Shift, ShiftAdjustment, User
+from app.models import Attendance, LeaveRequest, Role, Shift, ShiftAdjustment, User
 from app.schemas import EmployeeView
 from app.security import hash_password, require_role
 
@@ -115,6 +115,7 @@ def delete_employee(
 
     db.execute(delete(Attendance).where(Attendance.employee_id == employee_id))
     db.execute(delete(ShiftAdjustment).where(ShiftAdjustment.employee_id == employee_id))
+    db.execute(delete(LeaveRequest).where(LeaveRequest.employee_id == employee_id))
     db.delete(employee)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

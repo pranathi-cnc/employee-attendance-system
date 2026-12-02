@@ -1,8 +1,9 @@
 from datetime import date, datetime, time
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-from app.models import AdjustmentStatus, Role
+from app.models import AdjustmentStatus, LeaveStatus, Role
 
 
 class LoginRequest(BaseModel):
@@ -47,7 +48,7 @@ class AttendanceView(BaseModel):
     employee_code: str
     department: str
     work_date: date
-    check_in_at: datetime
+    check_in_at: datetime | None
     check_out_at: datetime | None
     check_in_latitude: float | None
     check_in_longitude: float | None
@@ -59,6 +60,11 @@ class AttendanceView(BaseModel):
     attendance_status: str
     working_seconds: int
     source: str
+    record_type: Literal["attendance", "leave", "wfh"] = "attendance"
+    approved_leave: bool = False
+    approved_wfh: bool = False
+    leave_request_id: int | None = None
+    leave_reason: str | None = None
 
 
 class RecognitionResponse(BaseModel):
@@ -134,6 +140,33 @@ class AdjustmentView(BaseModel):
     requested_end_time: time
     reason: str
     status: AdjustmentStatus
+    manager_id: int | None
+    manager_comment: str | None
+    created_at: datetime
+    decided_at: datetime | None
+
+
+class LeaveRequestCreate(BaseModel):
+    start_date: date
+    end_date: date
+    request_type: Literal["leave", "wfh"] = "leave"
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class LeaveDecision(BaseModel):
+    manager_comment: str | None = Field(default=None, max_length=500)
+
+
+class LeaveRequestView(BaseModel):
+    id: int
+    employee_id: int
+    employee_name: str
+    employee_code: str
+    start_date: date
+    end_date: date
+    request_type: Literal["leave", "wfh"]
+    reason: str
+    status: LeaveStatus
     manager_id: int | None
     manager_comment: str | None
     created_at: datetime

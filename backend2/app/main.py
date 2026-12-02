@@ -15,11 +15,12 @@ from app.database import (
     SessionLocal,
     engine,
     ensure_attendance_location_columns,
+    ensure_leave_request_columns,
     ensure_shift_columns,
     get_db,
 )
 from app.models import Role, Shift, SystemSetting, User
-from app.routes import auth, employee, manager, shifts
+from app.routes import auth, employee, leaves, manager, shifts
 from app.security import hash_password
 
 logging.basicConfig(level=logging.INFO)
@@ -31,6 +32,7 @@ async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
     ensure_attendance_location_columns()
     ensure_shift_columns()
+    ensure_leave_request_columns()
 
     settings = get_settings()
 
@@ -190,3 +192,4 @@ app.include_router(auth.router)
 app.include_router(employee.router)
 app.include_router(manager.router)
 app.include_router(shifts.router)
+app.include_router(leaves.router)

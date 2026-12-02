@@ -1,6 +1,6 @@
 import os
 import tempfile
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from types import MethodType
 
@@ -9,6 +9,8 @@ import pytest
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, inspect, text
+from zoneinfo import ZoneInfo
 
 test_database = tempfile.TemporaryDirectory()
 os.environ["DATABASE_URL"] = (
@@ -19,7 +21,7 @@ os.environ["FACE_ENCRYPTION_KEY"] = Fernet.generate_key().decode()
 os.environ["BOOTSTRAP_MANAGER_EMAIL"] = "manager@example.com"
 os.environ["BOOTSTRAP_MANAGER_PASSWORD"] = "test-manager-password"
 
-from app.database import SessionLocal
+from app.database import SessionLocal, ensure_leave_request_columns
 from app.attendance import attendance_status
 from app.identity import FaceRecognitionProvider
 from app.main import app
@@ -38,11 +40,13 @@ def test_employee_registration_and_attendance_recognition(client: TestClient, mo
 
     def embedding(self, image_bytes):
         vectors = {
-            b"employee-one-photo": [1.0, 0.0],
-            b"employee-two-photo": [0.0, 1.0],
-            b"employee-one-live": [0.99, 0.01],
-            b"employee-two-live": [0.01, 0.99],
-            b"unknown-face": [-1.0, 0.0],
+            b"employee-one-photo": [1.0, 0.0, 0.0],
+            b"employee-two-photo": [0.0, 1.0, 0.0],
+            b"employee-one-live": [0.99, 0.01, 0.0],
+            b"employee-two-live": [0.01, 0.99, 0.0],
+            b"employee-three-photo": [0.0, 0.0, 1.0],
+            b"employee-three-live": [0.01, 0.01, 0.99],
+            b"unknown-face": [-1.0, 0.0, 0.0],
         }
         if image_bytes == b"no-face":
             raise HTTPException(status_code=422, detail="No face was found in the image")
@@ -54,7 +58,7 @@ def test_employee_registration_and_attendance_recognition(client: TestClient, mo
 
     assert client.get("/health").json() == {"status": "ok"}
     assert client.get("/api/employees").status_code == 401
-    assert client.post("/api/attendance/recognize", data={"action": "check_in"}).status_code == 422
+    assert client.post("/api/attendance/recognize", data={"action": "check_in"}).status_code == 401
 
     manager_login = client.post(
         "/api/auth/login",
@@ -136,7 +140,7 @@ def test_employee_registration_and_attendance_recognition(client: TestClient, mo
     assert photo_response.headers["content-type"] == "image/jpeg"
     assert client.get(employee_one["photo_url"]).status_code == 401
 
-    def recognize(action, image, latitude=None, longitude=None):
+    def recognize(action, image, latitude=12.9716, longitude=77.5946):
         data = {"action": action}
         if latitude is not None:
             data["latitude"] = str(latitude)
@@ -144,6 +148,7 @@ def test_employee_registration_and_attendance_recognition(client: TestClient, mo
             data["longitude"] = str(longitude)
         return client.post(
             "/api/attendance/recognize",
+            headers=manager_headers,
             data=data,
             files={"image": ("camera.jpg", image, "image/jpeg")},
         )
@@ -151,7 +156,7 @@ def test_employee_registration_and_attendance_recognition(client: TestClient, mo
     assert recognize("check_in", b"unknown-face").status_code == 404
     assert client.get("/api/attendance", headers=manager_headers).json() == []
 
-    checked_in = recognize("check_in", b"employee-one-live", 12.9716, 77.5946)
+    checked_in = recognize("check_in", b"employee-one-live", 0, 0)
     assert checked_in.status_code == 200
     result = checked_in.json()
     assert result["employee_name"] == "Taylor Employee"
@@ -159,8 +164,8 @@ def test_employee_registration_and_attendance_recognition(client: TestClient, mo
     assert result["attendance"]["check_out_at"] is None
     assert result["attendance"]["check_in_at"].endswith("+05:30")
     assert result["attendance"]["work_date"]
-    assert result["attendance"]["check_in_latitude"] == 12.9716
-    assert result["attendance"]["check_in_longitude"] == 77.5946
+    assert result["attendance"]["check_in_latitude"] == 0
+    assert result["attendance"]["check_in_longitude"] == 0
 
     assert recognize("check_in", b"employee-one-live").status_code == 409
     assert recognize("check_out", b"employee-two-live").status_code == 409
@@ -239,6 +244,8 @@ def test_employee_registration_and_attendance_recognition(client: TestClient, mo
         data={
             "action": "check_out",
             "recognition_token": identity["recognition_token"],
+            "latitude": "12.9716",
+            "longitude": "77.5946",
         },
     )
     assert recorded_out.status_code == 200
@@ -332,6 +339,186 @@ def test_employee_registration_and_attendance_recognition(client: TestClient, mo
         json={"manager_comment": "Original schedule must remain"},
     ).status_code == 200
 
+    third = register(
+        "Casey Employee",
+        "EMP-300",
+        b"employee-three-photo",
+        email="emp-300@example.com",
+    )
+    assert third.status_code == 201
+    employee_three = third.json()
+    employee_three_login = client.post(
+        "/api/auth/login",
+        json={"email": "EMP-300@EXAMPLE.COM", "password": "employee-password"},
+    )
+    employee_three_headers = {
+        "Authorization": f"Bearer {employee_three_login.json()['access_token']}"
+    }
+
+    assert client.get(
+        "/api/attendance/location-policy", headers=manager_headers
+    ).status_code == 404
+
+    def self_identify(image, headers=employee_three_headers):
+        return client.post(
+            "/api/attendance/me/identify",
+            headers=headers,
+            files={"image": ("camera.jpg", image, "image/jpeg")},
+        )
+
+    def self_record(identity_token, action="check_in", latitude=0, longitude=0, headers=employee_three_headers):
+        data = {"action": action, "recognition_token": identity_token}
+        if latitude is not None:
+            data["latitude"] = str(latitude)
+        if longitude is not None:
+            data["longitude"] = str(longitude)
+        return client.post("/api/attendance/me/record", headers=headers, data=data)
+
+    assert self_identify(b"unknown-face").status_code == 403
+    assert self_identify(b"employee-two-live").status_code == 403
+    assert self_identify(b"employee-three-live", manager_headers).status_code == 403
+    assert self_record("invalid-token").status_code == 401
+    assert self_record(identity["recognition_token"], headers=employee_three_headers).status_code == 401
+
+    self_identity = self_identify(b"employee-three-live")
+    assert self_identity.status_code == 200
+    self_identity = self_identity.json()
+    assert self_identity["employee_name"] == "Casey Employee"
+    assert client.get("/api/attendance/me", headers=employee_three_headers).json() == []
+    assert self_record(self_identity["recognition_token"], action="check_out").status_code == 409
+    assert self_record(
+        self_identity["recognition_token"], latitude=None, longitude=None
+    ).status_code == 422
+    assert self_record(self_identity["recognition_token"], latitude=91, longitude=0).status_code == 422
+    assert self_record(
+        self_identity["recognition_token"], headers=employee_two_headers
+    ).status_code == 401
+    self_checked_in = self_record(self_identity["recognition_token"])
+    assert self_checked_in.status_code == 200
+    self_attendance_id = self_checked_in.json()["attendance"]["id"]
+    assert self_checked_in.json()["attendance"]["source"] == "employee_camera"
+    assert self_checked_in.json()["attendance"]["check_in_latitude"] == 0
+    assert self_checked_in.json()["attendance"]["check_in_longitude"] == 0
+    assert self_record(self_identity["recognition_token"]).status_code == 409
+
+    self_checked_out = self_record(
+        self_identity["recognition_token"], action="check_out", latitude=40.7128, longitude=-74.006
+    )
+    assert self_checked_out.status_code == 200
+    assert self_checked_out.json()["attendance"]["check_out_latitude"] == 40.7128
+
+    today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    today_iso = today.isoformat()
+    tomorrow_iso = (today + timedelta(days=1)).isoformat()
+    day_after_iso = (today + timedelta(days=2)).isoformat()
+    assert client.post(
+        "/api/leave-requests",
+        headers=employee_three_headers,
+        json={
+            "start_date": today_iso,
+            "end_date": (today + timedelta(days=90)).isoformat(),
+            "reason": "Extended leave",
+        },
+    ).status_code == 422
+    leave_today = client.post(
+        "/api/leave-requests",
+        headers=employee_three_headers,
+        json={"start_date": today_iso, "end_date": today_iso, "reason": "Medical appointment"},
+    )
+    assert leave_today.status_code == 201
+    leave_tomorrow = client.post(
+        "/api/leave-requests",
+        headers=employee_three_headers,
+        json={
+            "start_date": tomorrow_iso,
+            "end_date": tomorrow_iso,
+            "request_type": "wfh",
+            "reason": "Family commitment",
+        },
+    )
+    assert leave_tomorrow.status_code == 201
+    assert leave_tomorrow.json()["request_type"] == "wfh"
+    assert client.post(
+        "/api/leave-requests",
+        headers=employee_three_headers,
+        json={"start_date": tomorrow_iso, "end_date": day_after_iso, "reason": "Overlapping dates"},
+    ).status_code == 409
+    assert client.get("/api/leave-requests", headers=employee_three_headers).status_code == 403
+    assert client.get(
+        "/api/leave-requests/me", headers=manager_headers
+    ).status_code == 403
+
+    pending_attendance = client.get(
+        "/api/attendance/me", headers=employee_three_headers
+    ).json()
+    assert not any(row["work_date"] == tomorrow_iso for row in pending_attendance)
+
+    assert client.post(
+        f"/api/leave-requests/{leave_today.json()['id']}/approve",
+        headers=manager_headers,
+        json={"manager_comment": "Approved"},
+    ).status_code == 200
+    assert client.post(
+        f"/api/leave-requests/{leave_tomorrow.json()['id']}/approve",
+        headers=manager_headers,
+        json={"manager_comment": "Approved"},
+    ).status_code == 200
+    employee_attendance = client.get(
+        "/api/attendance/me", headers=employee_three_headers
+    ).json()
+    today_attendance = next(row for row in employee_attendance if row["id"] == self_attendance_id)
+    assert today_attendance["approved_leave"] is True
+    assert today_attendance["check_in_at"] is not None
+    leave_day = next(row for row in employee_attendance if row["work_date"] == tomorrow_iso)
+    assert leave_day["attendance_status"] == "Work From Home"
+    assert leave_day["record_type"] == "wfh"
+    assert leave_day["approved_wfh"] is True
+    assert leave_day["check_in_at"] is None
+    wfh_identity = self_identify(b"employee-three-live").json()
+
+    class NextDayDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls.combine(today + timedelta(days=1), time(9), tzinfo=tz)
+
+    monkeypatch.setattr("app.attendance.datetime", NextDayDateTime)
+    wfh_checkin = self_record(wfh_identity["recognition_token"])
+    assert wfh_checkin.status_code == 200
+    assert wfh_checkin.json()["attendance"]["work_date"] == tomorrow_iso
+    assert wfh_checkin.json()["attendance"]["check_in_latitude"] == 0
+    employee_attendance = client.get(
+        "/api/attendance/me", headers=employee_three_headers
+    ).json()
+    wfh_attendance = next(row for row in employee_attendance if row["work_date"] == tomorrow_iso)
+    assert wfh_attendance["approved_wfh"] is True
+    assert wfh_attendance["approved_leave"] is False
+    class SameDayDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls.combine(today, time(10), tzinfo=tz)
+
+    monkeypatch.setattr("app.attendance.datetime", SameDayDateTime)
+    approved_day_checkin = self_record(self_identity["recognition_token"])
+    assert approved_day_checkin.status_code == 409
+    assert "approved leave" in approved_day_checkin.json()["detail"].lower()
+
+    rejected_leave = client.post(
+        "/api/leave-requests",
+        headers=employee_three_headers,
+        json={"start_date": day_after_iso, "end_date": day_after_iso, "reason": "Personal leave"},
+    )
+    assert rejected_leave.status_code == 201
+    assert client.post(
+        f"/api/leave-requests/{rejected_leave.json()['id']}/reject",
+        headers=manager_headers,
+        json={"manager_comment": "Not approved"},
+    ).status_code == 200
+    employee_leave_history = client.get(
+        "/api/leave-requests/me", headers=employee_three_headers
+    ).json()
+    assert {row["status"] for row in employee_leave_history} == {"approved", "rejected"}
+    assert not any(row["work_date"] == day_after_iso for row in employee_attendance)
+
     assert client.delete(f"/api/employees/{employee_one['id']}", headers=employee_headers).status_code == 403
     assert client.delete(f"/api/employees/{employee_one['id']}").status_code == 401
     deleted = client.delete(f"/api/employees/{employee_one['id']}", headers=manager_headers)
@@ -339,3 +526,62 @@ def test_employee_registration_and_attendance_recognition(client: TestClient, mo
     assert client.delete(f"/api/employees/{employee_one['id']}", headers=manager_headers).status_code == 404
     remaining = client.get("/api/employees", headers=manager_headers).json()
     assert employee_one["id"] not in [person["id"] for person in remaining]
+
+
+def test_legacy_leave_schema_upgrade_preserves_review_data():
+    legacy_engine = create_engine(
+        f"sqlite+pysqlite:///{Path(test_database.name, 'legacy_leave.db').as_posix()}"
+    )
+    with legacy_engine.begin() as connection:
+        connection.execute(text("CREATE TABLE users (id INTEGER PRIMARY KEY)"))
+        connection.execute(
+            text(
+                """
+                CREATE TABLE leave_requests (
+                    id INTEGER PRIMARY KEY,
+                    employee_id INTEGER NOT NULL,
+                    start_date DATE NOT NULL,
+                    end_date DATE NOT NULL,
+                    reason VARCHAR(1000) NOT NULL,
+                    status VARCHAR(8) NOT NULL,
+                    manager_note VARCHAR(1000),
+                    reviewed_by INTEGER,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO leave_requests
+                    (id, employee_id, start_date, end_date, reason, status, manager_note, reviewed_by)
+                VALUES
+                    (1, 10, '2026-12-10', '2026-12-10', 'Legacy request', 'approved', 'Reviewed', 20)
+                """
+            )
+        )
+
+    ensure_leave_request_columns(legacy_engine)
+    ensure_leave_request_columns(legacy_engine)
+
+    column_names = {
+        column["name"] for column in inspect(legacy_engine).get_columns("leave_requests")
+    }
+    assert {"manager_id", "manager_comment", "request_type", "decided_at"} <= column_names
+    with legacy_engine.connect() as connection:
+        row = connection.execute(
+            text(
+                """
+                SELECT employee_id, start_date, end_date, reason, status,
+                       manager_id, manager_comment, request_type, decided_at
+                FROM leave_requests WHERE id = 1
+                """
+            )
+        ).one()
+    assert tuple(row[:5]) == (10, "2026-12-10", "2026-12-10", "Legacy request", "approved")
+    assert row.manager_id == 20
+    assert row.manager_comment == "Reviewed"
+    assert row.request_type == "leave"
+    assert row.decided_at is None
+    legacy_engine.dispose()

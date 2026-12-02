@@ -8,6 +8,7 @@ const tabs = [
   ["register", "Register employee"],
   ["shifts", "Shifts"],
   ["adjustments", "Adjustment requests"],
+  ["leaves", "Leave requests"],
 ];
 
 function storedSession() {
@@ -56,17 +57,41 @@ function initials(name = "") {
 }
 
 function getBrowserLocation() {
-  if (!navigator.geolocation) return Promise.resolve(null);
-  return new Promise((resolve) => {
+  if (!navigator.geolocation) {
+    return Promise.reject(new Error("This browser does not support location access."));
+  }
+  return new Promise((resolve, reject) => {
     navigator.geolocation.getCurrentPosition(
       (position) => resolve({
         latitude: position.coords.latitude,
         longitude: position.coords.longitude,
       }),
-      () => resolve(null),
+      (error) => reject(new Error(
+        error.code === 1
+          ? "Allow location access to record attendance."
+          : "Could not determine your location. Try again in an area with a clear GPS signal."
+      )),
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 },
     );
   });
+}
+
+function todayInAttendanceTimezone() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function dateAfter(startDate, days) {
+  if (!startDate) return undefined;
+  const [year, month, day] = startDate.split("-").map(Number);
+  const value = new Date(Date.UTC(year, month - 1, day + days));
+  return `${value.getUTCFullYear()}-${String(value.getUTCMonth() + 1).padStart(2, "0")}-${String(value.getUTCDate()).padStart(2, "0")}`;
 }
 
 function LocationLink({ latitude, longitude, label }) {
@@ -219,26 +244,33 @@ function ManagerDashboard({ session, onSignOut }) {
   const [pageError, setPageError] = useState("");
   const [shifts, setShifts] = useState([]);
   const [adjustments, setAdjustments] = useState([]);
+  const [leaveRequests, setLeaveRequests] = useState([]);
   const [gracePeriod, setGracePeriod] = useState(10);
 
   async function refresh() {
     setLoading(true);
     setPageError("");
     try {
-      const [people, records] = await Promise.all([
+      const [people, records, shiftRows, adjustmentRows, grace, leaveRows] = await Promise.all([
         api("/api/employees", { token: session.token }),
         api("/api/attendance", { token: session.token }),
-      ]);
-      const [shiftRows, adjustmentRows, grace] = await Promise.all([
         api("/api/shifts", { token: session.token }),
         api("/api/shift-adjustments", { token: session.token }),
         api("/api/grace-period", { token: session.token }),
+        api("/api/leave-requests", { token: session.token }),
       ]);
+      if (
+        ![people, records, shiftRows, adjustmentRows, leaveRows].every(Array.isArray) ||
+        !Number.isInteger(grace?.grace_period_minutes)
+      ) {
+        throw new Error("The server returned unexpected dashboard data. Please refresh and try again.");
+      }
       setEmployees(people);
       setAttendance(records);
       setShifts(shiftRows);
       setAdjustments(adjustmentRows);
       setGracePeriod(grace.grace_period_minutes);
+      setLeaveRequests(leaveRows);
     } catch (error) {
       if (error.status === 401) onSignOut();
       else setPageError(error.message);
@@ -270,7 +302,7 @@ function ManagerDashboard({ session, onSignOut }) {
       {pageError && <p className="error page-error" role="alert">{pageError}</p>}
       {tab === "attendance" && (
         <section>
-          <PageHeading title="Recognize & record" text="Identify an employee using the live camera, then choose an attendance action." />
+          <PageHeading title="Record attendance" text="Identify an employee first, then choose an explicit check-in or check-out action." />
           <RecognitionCamera
             token={session.token}
             onRecorded={async (message) => {
@@ -278,7 +310,7 @@ function ManagerDashboard({ session, onSignOut }) {
               await refresh();
             }}
           />
-          <PageHeading title="Attendance records" text="Check-in and check-out times are shown in Asia/Kolkata time." />
+          <PageHeading title="Attendance records" text="Organization-wide check-in and check-out activity, including approved leave and WFH." />
           <AttendanceList rows={attendance} loading={loading} />
         </section>
       )}
@@ -335,6 +367,19 @@ function ManagerDashboard({ session, onSignOut }) {
           />
         </section>
       )}
+      {tab === "leaves" && (
+        <section>
+          <PageHeading title="Leave and WFH requests" text="Review pending requests and view previous decisions." />
+          <LeaveManager
+            token={session.token}
+            requests={leaveRequests}
+            onChanged={async (message) => {
+              setNotice(message);
+              await refresh();
+            }}
+          />
+        </section>
+      )}
     </main>
   );
 }
@@ -343,43 +388,57 @@ function EmployeeDashboard({ session, onSignOut }) {
   const [attendance, setAttendance] = useState([]);
   const [assignedShift, setAssignedShift] = useState(null);
   const [adjustments, setAdjustments] = useState([]);
+  const [leaveRequests, setLeaveRequests] = useState([]);
   const [gracePeriod, setGracePeriod] = useState(10);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  async function refresh() {
+    setError("");
+    try {
+      const [records, shift, adjustmentRows, grace, leaveRows] = await Promise.all([
+        api("/api/attendance/me", { token: session.token }),
+        api("/api/my-shift", { token: session.token }).catch((requestError) => {
+          if (requestError.status === 409) return null;
+          throw requestError;
+        }),
+        api("/api/my-shift-adjustments", { token: session.token }),
+        api("/api/grace-period", { token: session.token }),
+        api("/api/leave-requests/me", { token: session.token }),
+      ]);
+      if (
+        ![records, adjustmentRows, leaveRows].every(Array.isArray) ||
+        (shift !== null && (typeof shift !== "object" || Array.isArray(shift))) ||
+        !Number.isInteger(grace?.grace_period_minutes)
+      ) {
+        throw new Error("The server returned unexpected dashboard data. Please refresh and try again.");
+      }
+      setAttendance(records);
+      setAssignedShift(shift);
+      setAdjustments(adjustmentRows);
+      setGracePeriod(grace.grace_period_minutes);
+      setLeaveRequests(leaveRows);
+    } catch (requestError) {
+      if (requestError.status === 401) onSignOut();
+      else setError(requestError.message);
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
-    let active = true;
-    Promise.all([
-      api("/api/attendance/me", { token: session.token }),
-      api("/api/my-shift", { token: session.token }),
-      api("/api/my-shift-adjustments", { token: session.token }),
-      api("/api/grace-period", { token: session.token }),
-    ])
-      .then(([records, shift, requests, grace]) => {
-        if (active) {
-          setAttendance(records);
-          setAssignedShift(shift);
-          setAdjustments(requests);
-          setGracePeriod(grace.grace_period_minutes);
-        }
-      })
-      .catch((requestError) => {
-        if (!active) return;
-        if (requestError.status === 401) onSignOut();
-        else setError(requestError.message);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+    refresh();
   }, [session.token]);
+
+  const todayRecord = attendance.find((row) => row.work_date === todayInAttendanceTimezone());
 
   return (
     <main className="app">
       <AppHeader title="My attendance" user={session.user} onSignOut={onSignOut} />
       <section>
+        {error && <p className="error page-error" role="alert">{error}</p>}
+        {notice && <div className="notice" role="status">{notice}</div>}
         <PageHeading title="Personal details" text="Your account and attendance information." />
         <div className="panel profile-card">
           <span className="profile-avatar">{initials(session.user.full_name)}</span>
@@ -390,6 +449,26 @@ function EmployeeDashboard({ session, onSignOut }) {
             <div><dt>Email</dt><dd>{session.user.email}</dd></div>
           </dl>
         </div>
+        <PageHeading title="Today's attendance" text="Your attendance status and current working time." />
+        <div className="panel today-summary">
+          <strong>{todayRecord?.attendance_status || "Not checked in"}</strong>
+          <span>{todayRecord?.check_in_at ? `Checked in at ${formatTime(todayRecord.check_in_at)}` : "No check-in recorded today."}</span>
+          {todayRecord?.check_in_at && <span>Working time: {formatDuration(todayRecord.working_seconds)}</span>}
+          {todayRecord?.approved_leave && <span>Approved leave: {todayRecord.leave_reason}</span>}
+          {todayRecord?.approved_wfh && <span>Approved WFH: {todayRecord.leave_reason}</span>}
+        </div>
+        <PageHeading title="Attendance" text="Enable your camera, identify yourself, then choose Check In or Check Out. Device location is recorded with each action." />
+        <RecognitionCamera
+          token={session.token}
+          selfService
+          todayRecord={todayRecord}
+          onRecorded={async (message) => {
+            setNotice(message);
+            await refresh();
+          }}
+        />
+        <PageHeading title="Attendance history" text="Your attendance records, approved leave, and approved WFH dates, newest first." />
+        <AttendanceList rows={attendance} loading={loading} />
         {assignedShift && (
           <div className="panel profile-card">
             <div>
@@ -405,14 +484,26 @@ function EmployeeDashboard({ session, onSignOut }) {
           token={session.token}
           assignedShift={assignedShift}
           onSubmitted={async () => {
-            setAdjustments(await api("/api/my-shift-adjustments", { token: session.token }));
+            setNotice("Shift adjustment request submitted successfully.");
+            const requests = await api("/api/my-shift-adjustments", { token: session.token });
+            if (!Array.isArray(requests)) {
+              throw new Error("Unexpected shift adjustment history response.");
+            }
+            setAdjustments(requests);
           }}
         />
         <PageHeading title="Adjustment request history" text="Your pending, approved, and rejected requests." />
         <AdjustmentHistory adjustments={adjustments} />
-        <PageHeading title="Attendance history" text="Your check-in and check-out records, newest first." />
-        {error && <p className="error page-error" role="alert">{error}</p>}
-        <AttendanceList rows={attendance} loading={loading} />
+        <PageHeading title="Apply for leave or WFH" text="Submit a date or date range for manager approval." />
+        <LeaveRequestForm
+          token={session.token}
+          onSubmitted={async (requestType) => {
+            setNotice(`${requestType === "wfh" ? "WFH" : "Leave"} request submitted successfully.`);
+            await refresh();
+          }}
+        />
+        <PageHeading title="Leave and WFH request history" text="Track pending requests and manager decisions." />
+        <LeaveHistory requests={leaveRequests} />
       </section>
     </main>
   );
@@ -422,14 +513,20 @@ function PageHeading({ title, text }) {
   return <div className="page-heading"><h2>{title}</h2><p>{text}</p></div>;
 }
 
-function RecognitionCamera({ token, onRecorded }) {
+function StatusBadge({ status }) {
+  const normalized = String(status || "pending").toLowerCase();
+  const label = normalized.charAt(0).toUpperCase() + normalized.slice(1);
+  return <span className={`status-badge status-${normalized}`}>{label}</span>;
+}
+
+function RecognitionCamera({ token, selfService = false, todayRecord, onRecorded }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [identified, setIdentified] = useState(null);
-  const [result, setResult] = useState(null);
+  const [result, setResult] = useState("");
+  const [identifiedEmployee, setIdentifiedEmployee] = useState(null);
 
   useEffect(() => () => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -459,66 +556,81 @@ function RecognitionCamera({ token, onRecorded }) {
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
     setCameraReady(false);
-    setIdentified(null);
+    setIdentifiedEmployee(null);
+  }
+
+  async function captureImage() {
+    const video = videoRef.current;
+    if (!video || video.readyState < 2 || !video.videoWidth) {
+      throw new Error("Start the camera and wait for the preview before identifying.");
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not capture an image from the camera.");
+    context.drawImage(video, 0, 0);
+    const image = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+    if (!image) throw new Error("Could not capture an image from the camera.");
+    return image;
   }
 
   async function identify() {
     setBusy(true);
     setError("");
-    setIdentified(null);
-    setResult(null);
+    setResult("");
     try {
-      const video = videoRef.current;
-      if (!video || video.readyState < 2 || !video.videoWidth) {
-        throw new Error("Start the camera and wait for the preview before identifying an employee.");
-      }
-      const canvas = document.createElement("canvas");
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("Could not capture an image from the camera.");
-      context.drawImage(video, 0, 0);
-      const image = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
-      if (!image) throw new Error("Could not capture an image from the camera.");
+      const image = await captureImage();
       const body = new FormData();
       body.append("image", image, "attendance-camera.jpg");
-      const employee = await api("/api/attendance/identify", {
-        method: "POST",
-        token,
-        body,
-      });
-      setIdentified(employee);
+      const identity = await api(
+        selfService ? "/api/attendance/me/identify" : "/api/attendance/identify",
+        { method: "POST", token, body },
+      );
+      if (
+        !identity ||
+        typeof identity.employee_name !== "string" ||
+        typeof identity.employee_code !== "string" ||
+        typeof identity.recognition_token !== "string"
+      ) {
+        throw new Error("The server returned an invalid face identification response. Please try again.");
+      }
+      setIdentifiedEmployee(identity);
     } catch (requestError) {
-      setError(requestError.message);
+      setIdentifiedEmployee(null);
+      setError(requestError.message || "Face identification failed.");
     } finally {
       setBusy(false);
     }
   }
 
   async function record(action) {
-    if (!identified?.recognition_token) return;
+    if (!identifiedEmployee?.recognition_token) {
+      setError("Identify the employee before recording attendance.");
+      return;
+    }
     setBusy(true);
     setError("");
+    setResult("");
     try {
       const location = await getBrowserLocation();
       const body = new FormData();
       body.append("action", action);
-      body.append("recognition_token", identified.recognition_token);
-      if (location) {
-        body.append("latitude", String(location.latitude));
-        body.append("longitude", String(location.longitude));
-      }
-      const response = await api("/api/attendance/record", {
-        method: "POST",
-        token,
-        body,
-      });
-      setResult(response);
-      setIdentified(null);
-      await onRecorded(response.message);
+      body.append("recognition_token", identifiedEmployee.recognition_token);
+      body.append("latitude", String(location.latitude));
+      body.append("longitude", String(location.longitude));
+      const response = await api(
+        selfService ? "/api/attendance/me/record" : "/api/attendance/record",
+        { method: "POST", token, body },
+      );
+      const message = typeof response?.message === "string"
+        ? response.message
+        : "Attendance recorded successfully.";
+      setResult(message);
+      setIdentifiedEmployee(null);
+      await onRecorded(message);
     } catch (requestError) {
-      setError(requestError.message);
-      if (requestError.status === 401) setIdentified(null);
+      setError(requestError.message || "Could not record attendance.");
     } finally {
       setBusy(false);
     }
@@ -537,34 +649,40 @@ function RecognitionCamera({ token, onRecorded }) {
           <>
             <button className="button secondary" disabled={busy} onClick={stopCamera}>Turn camera off</button>
             <button className="button primary" disabled={busy} onClick={identify}>
-              {busy && !identified ? "Identifying…" : "Identify employee"}
+              {busy && !identifiedEmployee ? "Identifying…" : "Identify Employee"}
             </button>
           </>
         )}
       </div>
-      {identified && (
-        <div className="identified-employee" role="status">
+      {identifiedEmployee && (
+        <div className="identified-employee">
           <div>
-            <p className="eyebrow">EMPLOYEE RECOGNIZED</p>
-            <strong>{identified.employee_name}</strong>
-            <span>{identified.employee_code} · {identified.department}</span>
+            <p className="eyebrow">IDENTIFIED EMPLOYEE</p>
+            <strong>{identifiedEmployee.employee_name}</strong>
+            <span>{identifiedEmployee.employee_code} · {identifiedEmployee.department || "—"}</span>
           </div>
           <div className="camera-controls action-controls">
-            <button className="button primary" disabled={busy} onClick={() => record("check_in")}>
-              {busy ? "Recording…" : "Check in"}
+            <button
+              className="button primary"
+              disabled={busy || (selfService && (todayRecord?.approved_leave || Boolean(todayRecord?.check_in_at)))}
+              onClick={() => record("check_in")}
+            >
+              {busy ? "Recording…" : "Check In"}
             </button>
-            <button className="button primary" disabled={busy} onClick={() => record("check_out")}>
-              {busy ? "Recording…" : "Check out"}
+            <button
+              className="button primary"
+              disabled={busy || (selfService && (!todayRecord?.check_in_at || Boolean(todayRecord?.check_out_at)))}
+              onClick={() => record("check_out")}
+            >
+              {busy ? "Recording…" : "Check Out"}
             </button>
           </div>
         </div>
       )}
       {error && <p className="error camera-message" role="alert">{error}</p>}
-      {result && (
-        <p className="success camera-message" role="status">
-          {result.employee_name} ({result.employee_code}) — {result.message}
-        </p>
-      )}
+      {todayRecord?.attendance_status === "On Leave" && <p className="help-text">You have approved leave today, so attendance is not required.</p>}
+      <p className="help-text">Location is captured when an attendance action is submitted; it is not used to restrict attendance.</p>
+      {result && <p className="success camera-message" role="status">{result}</p>}
     </section>
   );
 }
@@ -822,9 +940,11 @@ function ShiftManager({ token, shifts, employees, gracePeriod, onChanged }) {
 
 function AdjustmentManager({ token, adjustments, onChanged }) {
   const [error, setError] = useState("");
+  const [busyId, setBusyId] = useState(null);
   async function decide(request, action) {
     const comment = window.prompt("Optional manager comment:", "") ?? "";
     setError("");
+    setBusyId(request.id);
     try {
       await api(`/api/shift-adjustments/${request.id}/${action}`, {
         method: "POST",
@@ -834,29 +954,34 @@ function AdjustmentManager({ token, adjustments, onChanged }) {
       await onChanged(`${request.employee_name}'s shift adjustment was ${action}d.`);
     } catch (requestError) {
       setError(requestError.message);
+    } finally {
+      setBusyId(null);
     }
   }
-  return (
-    <>
-      {error && <p className="error page-error" role="alert">{error}</p>}
+  const pending = adjustments.filter((request) => request.status === "pending");
+  const approved = adjustments.filter((request) => request.status === "approved");
+  const rejected = adjustments.filter((request) => request.status === "rejected");
+  function requestTable(rows, allowDecisions) {
+    if (!rows.length) return <p className="panel empty">No requests in this section.</p>;
+    return (
       <div className="panel table-wrap">
         <table>
           <thead><tr><th>Employee</th><th>Date</th><th>Original</th><th>Requested</th><th>Reason</th><th>Status</th><th>Comment</th><th>Action</th></tr></thead>
           <tbody>
-            {adjustments.map((request) => (
+            {rows.map((request) => (
               <tr key={request.id}>
                 <td>{request.employee_name}</td>
                 <td>{formatDate(request.attendance_date)}</td>
                 <td>{request.original_shift_name}</td>
                 <td>{formatTimeOnly(request.requested_start_time)} - {formatTimeOnly(request.requested_end_time)}</td>
                 <td>{request.reason}</td>
-                <td>{request.status}</td>
+                <td><StatusBadge status={request.status} /></td>
                 <td>{request.manager_comment || "—"}</td>
                 <td>
-                  {request.status === "pending" && (
+                  {allowDecisions && (
                     <>
-                      <button className="button primary" onClick={() => decide(request, "approve")}>Approve</button>{" "}
-                      <button className="button danger" onClick={() => decide(request, "reject")}>Reject</button>
+                      <button className="button primary" disabled={busyId !== null} onClick={() => decide(request, "approve")}>Approve</button>{" "}
+                      <button className="button danger" disabled={busyId !== null} onClick={() => decide(request, "reject")}>Reject</button>
                     </>
                   )}
                 </td>
@@ -865,19 +990,36 @@ function AdjustmentManager({ token, adjustments, onChanged }) {
           </tbody>
         </table>
       </div>
+    );
+  }
+  return (
+    <>
+      {error && <p className="error page-error" role="alert">{error}</p>}
+      <PageHeading title={`Pending requests (${pending.length})`} text="Requests requiring a manager decision." />
+      {requestTable(pending, true)}
+      <PageHeading title={`Approved requests (${approved.length})`} text="Requests approved by a manager." />
+      {requestTable(approved, false)}
+      <PageHeading title={`Rejected requests (${rejected.length})`} text="Requests rejected by a manager." />
+      {requestTable(rejected, false)}
     </>
   );
 }
 
 function ShiftAdjustmentForm({ token, assignedShift, onSubmitted }) {
+  const submitting = useRef(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const [busy, setBusy] = useState(false);
   async function submit(event) {
     event.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
+    const formElement = event.currentTarget;
     setBusy(true);
     setError("");
+    setSuccess("");
     try {
-      const form = new FormData(event.currentTarget);
+      const form = new FormData(formElement);
       await api("/api/shift-adjustments", {
         method: "POST",
         token,
@@ -888,12 +1030,21 @@ function ShiftAdjustmentForm({ token, assignedShift, onSubmitted }) {
           reason: form.get("reason"),
         },
       });
-      event.currentTarget.reset();
-      await onSubmitted();
+      formElement.reset();
+      setSuccess("Shift adjustment request submitted successfully.");
     } catch (requestError) {
       setError(requestError.message);
+      setBusy(false);
+      submitting.current = false;
+      return;
+    }
+    try {
+      await onSubmitted();
+    } catch {
+      setError("Request submitted successfully, but the request history could not be refreshed.");
     } finally {
       setBusy(false);
+      submitting.current = false;
     }
   }
   return (
@@ -904,8 +1055,155 @@ function ShiftAdjustmentForm({ token, assignedShift, onSubmitted }) {
       <label>Requested end time<input name="requested_end_time" type="time" required /></label>
       <label>Reason<textarea name="reason" minLength="3" maxLength="500" required /></label>
       {error && <p className="error" role="alert">{error}</p>}
+      {success && <p className="success" role="status">{success}</p>}
       <button className="button primary" disabled={busy}>{busy ? "Submitting…" : "Submit request"}</button>
     </form>
+  );
+}
+
+function LeaveRequestForm({ token, onSubmitted }) {
+  const submitting = useRef(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+
+  async function submit(event) {
+    event.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
+    const formElement = event.currentTarget;
+    let requestType = "leave";
+    setError("");
+    setSuccess("");
+    setBusy(true);
+    try {
+      const form = new FormData(formElement);
+      requestType = form.get("request_type");
+      await api("/api/leave-requests", {
+        method: "POST",
+        token,
+        body: {
+          start_date: form.get("start_date"),
+          end_date: form.get("end_date"),
+          request_type: requestType,
+          reason: form.get("reason"),
+        },
+      });
+      formElement.reset();
+      setStartDate("");
+      setEndDate("");
+      setSuccess(`${requestType === "wfh" ? "WFH" : "Leave"} request submitted successfully.`);
+    } catch (requestError) {
+      setError(requestError.message);
+      setBusy(false);
+      submitting.current = false;
+      return;
+    }
+    try {
+      await onSubmitted(requestType);
+    } catch {
+      setError("Request submitted successfully, but the request history could not be refreshed.");
+    } finally {
+      setBusy(false);
+      submitting.current = false;
+    }
+  }
+
+  return (
+    <form className="panel registration-form" onSubmit={submit}>
+      <label>Request type<select name="request_type" required defaultValue="leave"><option value="leave">Leave</option><option value="wfh">Work From Home (WFH)</option></select></label>
+      <label>First requested date<input name="start_date" type="date" min={todayInAttendanceTimezone()} value={startDate} onChange={(event) => {
+        const nextStartDate = event.target.value;
+        setStartDate(nextStartDate);
+        if (endDate && endDate > dateAfter(nextStartDate, 89)) setEndDate("");
+      }} required /></label>
+      <label>Last requested date<input name="end_date" type="date" min={startDate || todayInAttendanceTimezone()} max={dateAfter(startDate, 89)} value={endDate} onChange={(event) => setEndDate(event.target.value)} required /></label>
+      <p className="help-text">A single request can cover up to 90 consecutive calendar days.</p>
+      <label>Reason<textarea name="reason" minLength="3" maxLength="500" required /></label>
+      {error && <p className="error" role="alert">{error}</p>}
+      {success && <p className="success" role="status">{success}</p>}
+      <button className="button primary" disabled={busy}>{busy ? "Submitting…" : "Submit request"}</button>
+    </form>
+  );
+}
+
+function LeaveHistory({ requests }) {
+  if (!requests.length) return <p className="panel empty">No leave requests yet.</p>;
+  return (
+    <div className="panel table-wrap">
+      <table>
+        <thead><tr><th>Type</th><th>Dates</th><th>Reason</th><th>Status</th><th>Manager comment</th></tr></thead>
+        <tbody>
+          {requests.map((request) => (
+            <tr key={request.id}>
+              <td>{request.request_type === "wfh" ? "Work From Home (WFH)" : "Leave"}</td>
+              <td>{formatDate(request.start_date)}{request.end_date !== request.start_date && ` - ${formatDate(request.end_date)}`}</td>
+              <td>{request.reason}</td>
+              <td><StatusBadge status={request.status} /></td>
+              <td>{request.manager_comment || "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function LeaveManager({ token, requests, onChanged }) {
+  const [error, setError] = useState("");
+  const [busyId, setBusyId] = useState(null);
+
+  async function decide(request, action) {
+    const comment = window.prompt("Optional manager comment:", "") ?? "";
+    setError("");
+    setBusyId(request.id);
+    try {
+      await api(`/api/leave-requests/${request.id}/${action}`, {
+        method: "POST",
+        token,
+        body: { manager_comment: comment || null },
+      });
+      await onChanged(`${request.employee_name}'s leave request was ${action}d.`);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  if (!requests.length) return <p className="panel empty">No leave requests.</p>;
+  return (
+    <>
+      {error && <p className="error page-error" role="alert">{error}</p>}
+      <div className="panel table-wrap">
+        <table>
+          <thead><tr><th>Employee</th><th>Code</th><th>Type</th><th>Dates</th><th>Reason</th><th>Status</th><th>Manager comment</th><th>Action</th></tr></thead>
+          <tbody>
+            {requests.map((request) => (
+              <tr key={request.id}>
+                <td>{request.employee_name}</td>
+                <td>{request.employee_code}</td>
+                <td>{request.request_type === "wfh" ? "Work From Home (WFH)" : "Leave"}</td>
+                <td>{formatDate(request.start_date)}{request.end_date !== request.start_date && ` - ${formatDate(request.end_date)}`}</td>
+                <td>{request.reason}</td>
+                <td><StatusBadge status={request.status} /></td>
+                <td>{request.manager_comment || "—"}</td>
+                <td>
+                  {request.status === "pending" && (
+                    <>
+                      <button className="button primary" disabled={busyId !== null} onClick={() => decide(request, "approve")}>Approve</button>{" "}
+                      <button className="button danger" disabled={busyId !== null} onClick={() => decide(request, "reject")}>Reject</button>
+                    </>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -921,7 +1219,7 @@ function AdjustmentHistory({ adjustments }) {
               <td>{formatDate(request.attendance_date)}</td>
               <td>{formatTimeOnly(request.requested_start_time)} - {formatTimeOnly(request.requested_end_time)}</td>
               <td>{request.reason}</td>
-              <td>{request.status}</td>
+              <td><StatusBadge status={request.status} /></td>
               <td>{request.manager_comment || "—"}</td>
             </tr>
           ))}
@@ -946,7 +1244,7 @@ function AttendanceList({ rows, loading }) {
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.id}>
+            <tr key={`${row.record_type}-${row.id}-${row.work_date}`}>
               <td>{row.employee_name}</td>
               <td>{row.employee_code}</td>
               <td>{formatDate(row.work_date)}</td>
@@ -956,7 +1254,11 @@ function AttendanceList({ rows, loading }) {
               <td><LocationLink latitude={row.check_out_latitude} longitude={row.check_out_longitude} /></td>
               <td>{formatTimeOnly(row.scheduled_start_time)}</td>
               <td>{formatTimeOnly(row.scheduled_end_time)}</td>
-              <td>{row.attendance_status || "Incomplete"}</td>
+              <td>
+                {row.attendance_status || "Incomplete"}
+                {row.approved_leave && row.record_type === "attendance" ? " · Approved leave" : ""}
+                {row.approved_wfh && row.record_type === "attendance" ? " · Approved WFH" : ""}
+              </td>
               <td>{formatDuration(row.working_seconds)}</td>
             </tr>
           ))}

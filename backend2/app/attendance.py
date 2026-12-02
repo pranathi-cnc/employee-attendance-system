@@ -1,4 +1,4 @@
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
@@ -6,7 +6,15 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import AdjustmentStatus, Attendance, ShiftAdjustment, SystemSetting, User
+from app.models import (
+    AdjustmentStatus,
+    Attendance,
+    LeaveRequest,
+    LeaveStatus,
+    ShiftAdjustment,
+    SystemSetting,
+    User,
+)
 from app.schemas import AttendanceView
 
 ATTENDANCE_TIMEZONE = ZoneInfo("Asia/Kolkata")
@@ -99,6 +107,20 @@ def record_attendance(
         .with_for_update()
     )
     if action == "check_in":
+        approved_leave = db.scalar(
+            select(LeaveRequest.id).where(
+                LeaveRequest.employee_id == employee.id,
+                LeaveRequest.status == LeaveStatus.approved,
+                LeaveRequest.request_type == "leave",
+                LeaveRequest.start_date <= work_date,
+                LeaveRequest.end_date >= work_date,
+            )
+        )
+        if approved_leave is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Attendance is not required on an approved leave date",
+            )
         if record is not None:
             raise HTTPException(status_code=409, detail="This employee has already checked in today")
         applied_shift_id, scheduled_start, scheduled_end = effective_schedule(db, employee, work_date)
@@ -166,4 +188,92 @@ def attendance_view(record: Attendance, employee: User) -> AttendanceView:
         attendance_status=record.attendance_status or "Incomplete",
         working_seconds=max(seconds, 0),
         source=record.source,
+    )
+
+
+def attendance_with_approved_leave(
+    db: Session,
+    records: list[Attendance],
+    employee_ids: set[int] | None = None,
+) -> list[AttendanceView]:
+    employee_ids = employee_ids or {record.employee_id for record in records}
+    if not employee_ids:
+        return []
+
+    leave_requests = db.scalars(
+        select(LeaveRequest)
+        .where(
+            LeaveRequest.employee_id.in_(employee_ids),
+            LeaveRequest.status == LeaveStatus.approved,
+        )
+        .order_by(LeaveRequest.start_date, LeaveRequest.id)
+    ).all()
+    attendance_by_employee_date = {
+        (record.employee_id, record.work_date): record for record in records
+    }
+    leave_by_employee_date = {}
+
+    for leave in leave_requests:
+        current_date = leave.start_date
+        while current_date <= leave.end_date:
+            key = (leave.employee_id, current_date)
+            existing_attendance = attendance_by_employee_date.get(key)
+            if isinstance(existing_attendance, Attendance):
+                view = attendance_view(existing_attendance, existing_attendance.employee)
+                if leave.request_type == "leave":
+                    view.approved_leave = True
+                else:
+                    view.approved_wfh = True
+                view.leave_request_id = leave.id
+                view.leave_reason = leave.reason
+                attendance_by_employee_date[key] = view
+            elif existing_attendance is not None:
+                continue
+            else:
+                existing_special = leave_by_employee_date.get(key)
+                if existing_special is None or leave.request_type == "leave":
+                    is_leave = leave.request_type == "leave"
+                    leave_by_employee_date[key] = AttendanceView(
+                        id=-leave.id,
+                        employee_id=leave.employee_id,
+                        employee_name=leave.employee.full_name,
+                        employee_code=leave.employee.employee_code,
+                        department=leave.employee.department,
+                        work_date=current_date,
+                        check_in_at=None,
+                        check_out_at=None,
+                        check_in_latitude=None,
+                        check_in_longitude=None,
+                        check_out_latitude=None,
+                        check_out_longitude=None,
+                        applied_shift_id=None,
+                        scheduled_start_time=None,
+                        scheduled_end_time=None,
+                        attendance_status="On Leave" if is_leave else "Work From Home",
+                        working_seconds=0,
+                        source="leave" if is_leave else "wfh",
+                        record_type="leave" if is_leave else "wfh",
+                        approved_leave=is_leave,
+                        approved_wfh=not is_leave,
+                        leave_request_id=leave.id,
+                        leave_reason=leave.reason,
+                    )
+            current_date += timedelta(days=1)
+
+    views = []
+    for record in records:
+        existing = attendance_by_employee_date[(record.employee_id, record.work_date)]
+        views.append(
+            existing
+            if isinstance(existing, AttendanceView)
+            else attendance_view(record, record.employee)
+        )
+    views.extend(leave_by_employee_date.values())
+    return sorted(
+        views,
+        key=lambda row: (
+            row.work_date,
+            row.check_in_at or datetime.min.replace(tzinfo=ATTENDANCE_TIMEZONE),
+        ),
+        reverse=True,
     )
