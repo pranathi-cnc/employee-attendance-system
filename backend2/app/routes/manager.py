@@ -1,8 +1,11 @@
 import math
-from datetime import datetime, timedelta, timezone
+import re
+from calendar import monthrange
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import StreamingResponse
 from jose import JWTError, jwt
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -21,6 +24,7 @@ from app.schemas import (
     RecognitionResponse,
 )
 from app.security import ALGORITHM, require_role
+from app.timesheets import build_timesheet
 
 router = APIRouter(prefix="/api/attendance", tags=["attendance"])
 manager_user = Depends(require_role(Role.manager))
@@ -251,3 +255,48 @@ def my_attendance(
         .order_by(Attendance.work_date.desc(), Attendance.check_in_at.desc())
     ).all()
     return attendance_with_approved_leave(db, records, {employee.id})
+
+
+@router.get(
+    "/me/timesheet",
+    responses={
+        200: {
+            "content": {
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {}
+            }
+        }
+    },
+)
+def download_my_timesheet(
+    month: int = Query(..., ge=1, le=12),
+    year: int = Query(..., ge=1900, le=9999),
+    db: Session = Depends(get_db),
+    employee: User = employee_user,
+):
+    last_day = monthrange(year, month)[1]
+    records = db.scalars(
+        select(Attendance)
+        .where(
+            Attendance.employee_id == employee.id,
+            Attendance.work_date >= date(year, month, 1),
+            Attendance.work_date <= date(year, month, last_day),
+        )
+        .order_by(Attendance.work_date, Attendance.check_in_at)
+    ).all()
+    if not records:
+        raise HTTPException(
+            status_code=404,
+            detail="No attendance records were found for the selected month",
+        )
+
+    filename_code = re.sub(r"[^A-Za-z0-9_-]", "_", employee.employee_code)
+    month_name = date(year, month, 1).strftime("%B")
+    filename = f"Timesheet_{filename_code}_{month_name}_{year}.xlsx"
+    return StreamingResponse(
+        build_timesheet(employee, records, month, year),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "private, no-store",
+        },
+    )

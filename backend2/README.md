@@ -12,6 +12,7 @@ FastAPI, PostgreSQL, SQLAlchemy, React, Vite, OpenCV, and InsightFace attendance
 - One check-in/check-out record per employee per Asia/Kolkata work date.
 - Check-in and check-out device latitude/longitude, captured through browser geolocation without location-based restrictions.
 - Employee attendance history and manager attendance dashboard.
+- Employee monthly timesheet downloads in Excel format.
 - Employee shift adjustment requests with manager approval or rejection.
 - Employee face-verified self-service check-in/out through separate identification and explicit attendance actions.
 - Employee leave and WFH requests with manager approval/rejection and distinct attendance records.
@@ -88,6 +89,7 @@ Set `VITE_API_URL` when the API is hosted elsewhere. Camera access requires loca
 | `POST` | `/api/attendance/recognize` | Manager-only combined recognition and action compatibility endpoint |
 | `GET` | `/api/attendance` | Manager attendance records |
 | `GET` | `/api/attendance/me` | Employee attendance and approved-leave history |
+| `GET` | `/api/attendance/me/timesheet?month=12&year=2026` | Download the signed-in employee's monthly Excel timesheet |
 | `POST` | `/api/leave-requests` | Submit a leave or WFH request |
 | `GET` | `/api/leave-requests/me` | View personal leave request history |
 | `GET` | `/api/leave-requests` | Manager view of all leave requests |

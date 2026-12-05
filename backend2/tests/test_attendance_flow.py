@@ -1,8 +1,9 @@
 import os
 import tempfile
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from types import MethodType
+from uuid import uuid4
 
 import numpy as np
 import pytest
@@ -25,8 +26,8 @@ from app.database import SessionLocal, ensure_leave_request_columns
 from app.attendance import attendance_status
 from app.identity import FaceRecognitionProvider
 from app.main import app
-from app.models import User
-from app.security import verify_password
+from app.models import Attendance, Role, User
+from app.security import create_access_token, verify_password
 
 
 @pytest.fixture
@@ -585,3 +586,158 @@ def test_legacy_leave_schema_upgrade_preserves_review_data():
     assert row.request_type == "leave"
     assert row.decided_at is None
     legacy_engine.dispose()
+
+
+@pytest.fixture
+def timesheet_users(client: TestClient):
+    unique = uuid4().hex[:8]
+    with SessionLocal() as db:
+        employee = User(
+            full_name="Timesheet Employee",
+            employee_code=f"TS-{unique}",
+            department="Engineering",
+            role=Role.employee,
+        )
+        other_employee = User(
+            full_name="Other Employee",
+            employee_code=f"OTHER-{unique}",
+            department="Finance",
+            role=Role.employee,
+        )
+        db.add_all([employee, other_employee])
+        db.flush()
+        db.add_all(
+            [
+                Attendance(
+                    employee_id=employee.id,
+                    work_date=date(2026, 12, 1),
+                    check_in_at=datetime(2026, 12, 1, 9, 0, tzinfo=ZoneInfo("Asia/Kolkata")),
+                    check_out_at=datetime(2026, 12, 1, 17, 30, tzinfo=ZoneInfo("Asia/Kolkata")),
+                    attendance_status="Present",
+                    source="test",
+                ),
+                Attendance(
+                    employee_id=employee.id,
+                    work_date=date(2026, 12, 2),
+                    check_in_at=datetime(2026, 12, 2, 10, 0, tzinfo=ZoneInfo("Asia/Kolkata")),
+                    check_out_at=None,
+                    attendance_status="Incomplete",
+                    source="test",
+                ),
+                Attendance(
+                    employee_id=other_employee.id,
+                    work_date=date(2026, 12, 3),
+                    check_in_at=datetime(2026, 12, 3, 9, 0, tzinfo=ZoneInfo("Asia/Kolkata")),
+                    check_out_at=datetime(2026, 12, 3, 17, 0, tzinfo=ZoneInfo("Asia/Kolkata")),
+                    attendance_status="Present",
+                    source="test",
+                ),
+                Attendance(
+                    employee_id=employee.id,
+                    work_date=date(2027, 1, 1),
+                    check_in_at=datetime(2027, 1, 1, 9, 0, tzinfo=ZoneInfo("Asia/Kolkata")),
+                    check_out_at=datetime(2027, 1, 1, 13, 0, tzinfo=ZoneInfo("Asia/Kolkata")),
+                    attendance_status="Present",
+                    source="test",
+                ),
+            ]
+        )
+        db.commit()
+        employee_id = employee.id
+        employee_code = employee.employee_code
+
+    manager_login = client.post(
+        "/api/auth/login",
+        json={"email": "manager@example.com", "password": "test-manager-password"},
+    )
+    manager_headers = {
+        "Authorization": f"Bearer {manager_login.json()['access_token']}"
+    }
+    with SessionLocal() as db:
+        employee = db.get(User, employee_id)
+        employee_headers = {
+            "Authorization": f"Bearer {create_access_token(employee)}"
+        }
+    return employee_headers, manager_headers, employee_code
+
+
+def test_timesheet_filters_month_and_calculates_only_completed_attendance(
+    client: TestClient,
+    timesheet_users,
+):
+    employee_headers, _, employee_code = timesheet_users
+    response = client.get(
+        "/api/attendance/me/timesheet?month=12&year=2026",
+        headers=employee_headers,
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    assert f"Timesheet_{employee_code}_December_2026.xlsx" in response.headers["content-disposition"]
+
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    sheet = load_workbook(BytesIO(response.content), data_only=True).active
+    assert sheet["B3"].value == "Timesheet Employee"
+    assert sheet["D3"].value == employee_code
+    assert sheet["B4"].value == "Engineering"
+    assert sheet["D4"].value == "December 2026"
+    assert sheet["B5"].value == timedelta(hours=8, minutes=30)
+    assert sheet["D5"].value == 2
+    assert sheet["B6"].value == 1
+    assert sheet.max_row == 10
+    assert sheet["A9"].value.date() == date(2026, 12, 1)
+    assert sheet["D9"].value == timedelta(hours=8, minutes=30)
+    assert sheet["A10"].value.date() == date(2026, 12, 2)
+    assert sheet["D10"].value is None
+    assert sheet["E10"].value == "Incomplete"
+
+
+def test_timesheet_requires_employee_auth_and_cannot_be_accessed_by_manager(
+    client: TestClient,
+    timesheet_users,
+):
+    _, manager_headers, _ = timesheet_users
+
+    assert client.get("/api/attendance/me/timesheet?month=12&year=2026").status_code == 401
+    assert client.get(
+        "/api/attendance/me/timesheet?month=12&year=2026",
+        headers=manager_headers,
+    ).status_code == 403
+
+
+def test_timesheet_returns_not_found_when_month_has_no_attendance(
+    client: TestClient,
+    timesheet_users,
+):
+    employee_headers, _, _ = timesheet_users
+    response = client.get(
+        "/api/attendance/me/timesheet?month=2&year=2026",
+        headers=employee_headers,
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "No attendance records were found for the selected month"
+
+
+@pytest.mark.parametrize(
+    ("month", "year"),
+    [(0, 2026), (13, 2026), (12, 1899), (12, 10000)],
+)
+def test_timesheet_rejects_invalid_month_and_year(
+    client: TestClient,
+    timesheet_users,
+    month: int,
+    year: int,
+):
+    employee_headers, _, _ = timesheet_users
+    response = client.get(
+        f"/api/attendance/me/timesheet?month={month}&year={year}",
+        headers=employee_headers,
+    )
+
+    assert response.status_code == 422

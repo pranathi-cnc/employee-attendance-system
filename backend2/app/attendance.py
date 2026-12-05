@@ -165,10 +165,10 @@ def record_attendance(
 
 
 def attendance_view(record: Attendance, employee: User) -> AttendanceView:
-    check_in_at = _local_time(record.check_in_at)
+    check_in_at = _local_time(record.check_in_at) if record.check_in_at else None
     check_out_at = _local_time(record.check_out_at) if record.check_out_at else None
     end = check_out_at or datetime.now(ATTENDANCE_TIMEZONE)
-    seconds = int((end - check_in_at).total_seconds())
+    seconds = int((end - check_in_at).total_seconds()) if check_in_at else 0
     return AttendanceView(
         id=record.id,
         employee_id=employee.id,

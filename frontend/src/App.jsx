@@ -385,14 +385,53 @@ function ManagerDashboard({ session, onSignOut }) {
 }
 
 function EmployeeDashboard({ session, onSignOut }) {
+  const [currentYear, currentMonth] = todayInAttendanceTimezone().split("-").map(Number);
   const [attendance, setAttendance] = useState([]);
   const [assignedShift, setAssignedShift] = useState(null);
   const [adjustments, setAdjustments] = useState([]);
   const [leaveRequests, setLeaveRequests] = useState([]);
   const [gracePeriod, setGracePeriod] = useState(10);
+  const [timesheetMonth, setTimesheetMonth] = useState(String(currentMonth));
+  const [timesheetYear, setTimesheetYear] = useState(String(currentYear));
+  const [timesheetBusy, setTimesheetBusy] = useState(false);
+  const [timesheetError, setTimesheetError] = useState("");
+  const [timesheetSuccess, setTimesheetSuccess] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  async function downloadTimesheet(event) {
+    event.preventDefault();
+    setTimesheetError("");
+    setTimesheetSuccess("");
+    setTimesheetBusy(true);
+    try {
+      const query = new URLSearchParams({ month: timesheetMonth, year: timesheetYear });
+      const file = await api(`/api/attendance/me/timesheet?${query}`, { token: session.token });
+      if (!(file instanceof Blob)) {
+        throw new Error("The server returned an invalid timesheet file.");
+      }
+      const monthName = new Intl.DateTimeFormat("en-US", { month: "long" })
+        .format(new Date(Number(timesheetYear), Number(timesheetMonth) - 1, 1));
+      const employeeCode = String(session.user.employee_code || "employee")
+        .replace(/[^A-Za-z0-9_-]/g, "_");
+      const filename = `Timesheet_${employeeCode}_${monthName}_${timesheetYear}.xlsx`;
+      const downloadUrl = URL.createObjectURL(file);
+      const link = document.createElement("a");
+      link.href = downloadUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+      setTimesheetSuccess(`${filename} downloaded successfully.`);
+    } catch (requestError) {
+      if (requestError.status === 401) onSignOut();
+      else setTimesheetError(requestError.message || "Could not generate the timesheet.");
+    } finally {
+      setTimesheetBusy(false);
+    }
+  }
 
   async function refresh() {
     setError("");
@@ -469,6 +508,42 @@ function EmployeeDashboard({ session, onSignOut }) {
         />
         <PageHeading title="Attendance history" text="Your attendance records, approved leave, and approved WFH dates, newest first." />
         <AttendanceList rows={attendance} loading={loading} />
+        <PageHeading title="My Timesheet" text="Download an Excel report of your attendance for a selected month." />
+        <form className="panel timesheet-form" onSubmit={downloadTimesheet}>
+          <label>
+            Month
+            <select
+              value={timesheetMonth}
+              onChange={(event) => setTimesheetMonth(event.target.value)}
+              disabled={timesheetBusy}
+            >
+              {Array.from({ length: 12 }, (_, index) => {
+                const month = String(index + 1);
+                const label = new Intl.DateTimeFormat("en-US", { month: "long" })
+                  .format(new Date(2000, index, 1));
+                return <option key={month} value={month}>{label}</option>;
+              })}
+            </select>
+          </label>
+          <label>
+            Year
+            <select
+              value={timesheetYear}
+              onChange={(event) => setTimesheetYear(event.target.value)}
+              disabled={timesheetBusy}
+            >
+              {Array.from(
+                { length: currentYear - 1899 },
+                (_, index) => currentYear - index,
+              ).map((year) => <option key={year} value={year}>{year}</option>)}
+            </select>
+          </label>
+          <button className="button primary" disabled={timesheetBusy}>
+            {timesheetBusy ? "Generating timesheet…" : "Generate & Download Timesheet"}
+          </button>
+          {timesheetError && <p className="error timesheet-message" role="alert">{timesheetError}</p>}
+          {timesheetSuccess && <p className="success timesheet-message" role="status">{timesheetSuccess}</p>}
+        </form>
         {assignedShift && (
           <div className="panel profile-card">
             <div>

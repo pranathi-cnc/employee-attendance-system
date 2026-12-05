@@ -98,6 +98,9 @@ tbody tr:last-child td { border-bottom: 0; }
 .profile-details { display: grid; grid-template-columns: repeat(2, minmax(160px, 1fr)); gap: 16px 36px; margin: 0; }
 .profile-details dt { margin-bottom: 4px; color: var(--muted); font-size: 11px; }
 .profile-details dd { margin: 0; color: #304337; font-size: 14px; font-weight: 600; }
+.timesheet-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; padding: 20px; }
+.timesheet-form label { width: min(100%, 190px); }
+.timesheet-message { flex-basis: 100%; margin: 0; }
 .today-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 18px 22px; color: #52635a; font-size: 13px; }
 .today-summary strong { color: var(--green-dark); font-size: 16px; }
 .status-badge { display: inline-flex; align-items: center; padding: 4px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
