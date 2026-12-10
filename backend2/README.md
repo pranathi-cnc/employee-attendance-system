@@ -13,6 +13,11 @@ FastAPI, PostgreSQL, SQLAlchemy, React, Vite, OpenCV, and InsightFace attendance
 - Check-in and check-out device latitude/longitude, captured through browser geolocation without location-based restrictions.
 - Employee attendance history and manager attendance dashboard.
 - Employee monthly timesheet downloads in Excel format.
+- Separate responsive manager and employee workspaces with collapsible navigation.
+- Manager overview with attendance summaries, activity trends, recent activity, and pending requests.
+- Searchable employee and attendance views, department/date filters, and filtered attendance CSV export.
+- Employee dashboard with monthly attendance summary, attendance history filters, and personal activity trend.
+- Separate manager and employee views for leave and WFH requests.
 - Employee shift adjustment requests with manager approval or rejection.
 - Employee face-verified self-service check-in/out through separate identification and explicit attendance actions.
 - Employee leave and WFH requests with manager approval/rejection and distinct attendance records.
@@ -90,12 +95,27 @@ Set `VITE_API_URL` when the API is hosted elsewhere. Camera access requires loca
 | `GET` | `/api/attendance` | Manager attendance records |
 | `GET` | `/api/attendance/me` | Employee attendance and approved-leave history |
 | `GET` | `/api/attendance/me/timesheet?month=12&year=2026` | Download the signed-in employee's monthly Excel timesheet |
+| `GET` | `/api/shifts` | List shifts (manager) |
+| `POST` | `/api/shifts` | Create a shift (manager) |
+| `PUT` | `/api/shifts/{id}` | Update a shift (manager) |
+| `PUT` | `/api/employees/{id}/shift` | Assign an employee's shift (manager) |
+| `GET` | `/api/my-shift` | View the signed-in employee's shift |
+| `GET` | `/api/grace-period` | View the attendance grace period (authenticated) |
+| `PUT` | `/api/grace-period` | Update the grace period (manager) |
+| `POST` | `/api/shift-adjustments` | Submit a shift adjustment request (employee) |
+| `GET` | `/api/my-shift-adjustments` | View personal shift adjustment requests (employee) |
+| `GET` | `/api/shift-adjustments` | View all shift adjustment requests (manager) |
+| `POST` | `/api/shift-adjustments/{id}/approve` | Approve a shift adjustment (manager) |
+| `POST` | `/api/shift-adjustments/{id}/reject` | Reject a shift adjustment (manager) |
 | `POST` | `/api/leave-requests` | Submit a leave or WFH request |
 | `GET` | `/api/leave-requests/me` | View personal leave request history |
 | `GET` | `/api/leave-requests` | Manager view of all leave requests |
 | `POST` | `/api/leave-requests/{id}/approve` | Approve a pending leave request (manager) |
 | `POST` | `/api/leave-requests/{id}/reject` | Reject a pending leave request (manager) |
+| `DELETE` | `/api/employees/{id}` | Delete an employee and their associated records (manager) |
 | `GET` | `/health` | Database health |
+
+The manager Reports page exports the currently filtered attendance records to CSV in the browser; it uses the existing manager attendance API and does not add a separate report endpoint. Employee timesheet downloads use `GET /api/attendance/me/timesheet` with required `month` (1–12) and `year` query parameters. The endpoint returns `404` when that employee has no attendance records for the selected month.
 
 ## Database
 

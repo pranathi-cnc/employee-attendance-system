@@ -2,13 +2,23 @@ import React, { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 
 const SESSION_KEY = "attendance-manager-session";
-const tabs = [
-  ["attendance", "Attendance"],
-  ["employees", "Employees"],
-  ["register", "Register employee"],
-  ["shifts", "Shifts"],
-  ["adjustments", "Adjustment requests"],
-  ["leaves", "Leave requests"],
+const managerNavigation = [
+  { id: "overview", label: "Overview", icon: "overview" },
+  { id: "employees", label: "Employees", icon: "employees" },
+  { id: "attendance", label: "Attendance", icon: "attendance" },
+  { id: "shifts", label: "Shifts", icon: "shifts" },
+  { id: "leave", label: "Leave Requests", icon: "leave" },
+  { id: "wfh", label: "WFH Requests", icon: "home" },
+  { id: "reports", label: "Reports", icon: "reports" },
+];
+const employeeNavigation = [
+  { id: "overview", label: "Overview", icon: "overview" },
+  { id: "attendance", label: "My Attendance", icon: "attendance" },
+  { id: "mark", label: "Mark Attendance", icon: "camera" },
+  { id: "timesheet", label: "My Timesheet", icon: "download" },
+  { id: "leave", label: "Leave Requests", icon: "leave" },
+  { id: "wfh", label: "WFH Requests", icon: "home" },
+  { id: "profile", label: "My Profile", icon: "profile" },
 ];
 
 function storedSession() {
@@ -211,32 +221,107 @@ function Login({ onSuccess }) {
   );
 }
 
-function AppHeader({ title, user, onSignOut }) {
+function Icon({ name, size = 18 }) {
+  const paths = {
+    overview: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /></>,
+    employees: <><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="10" cy="7" r="4" /><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></>,
+    attendance: <><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M16 2v4M8 2v4M3 10h18M8 15h3" /></>,
+    shifts: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+    leave: <><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z" /><path d="m9 10 2 2 4-4" /></>,
+    home: <><path d="m3 10 9-7 9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></>,
+    reports: <><path d="M4 19V5M4 19h17" /><path d="m7 15 4-4 3 2 6-7" /></>,
+    camera: <><path d="M14 4h-4l-2 3H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2-3Z" /><circle cx="12" cy="13" r="3" /></>,
+    download: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5M12 15V3" /></>,
+    profile: <><circle cx="12" cy="8" r="4" /><path d="M5 21a7 7 0 0 1 14 0" /></>,
+    logout: <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5M21 12H9" /></>,
+    menu: <><path d="M4 6h16M4 12h16M4 18h16" /></>,
+    chevron: <><path d="m9 18 6-6-6-6" /></>,
+    search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></>,
+    bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>,
+    clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+    arrow: <><path d="M7 17 17 7M7 7h10v10" /></>,
+    close: <><path d="m18 6-12 12M6 6l12 12" /></>,
+  };
   return (
-    <header className="topbar">
-      <div className="header-identity">
-        <div className="dashboard-brand">
-          <span className="dashboard-brand-mark" aria-hidden="true">C</span>
-          <span className="dashboard-wordmark">
-            <strong>CONCAVE</strong>
-            <small>TECHNOLOGIES PVT. LIMITED</small>
-          </span>
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      {paths[name] || paths.overview}
+    </svg>
+  );
+}
+
+function DashboardLayout({ title, user, role, section, onNavigate, onSignOut, children, badges = {} }) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const navigation = role === "manager" ? managerNavigation : employeeNavigation;
+  const current = navigation.find((item) => item.id === section);
+
+  return (
+    <div className={`workspace ${collapsed ? "sidebar-collapsed" : ""}`}>
+      {mobileOpen && <button className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
+      <aside className={`sidebar ${mobileOpen ? "sidebar-open" : ""}`}>
+        <div className="sidebar-brand">
+          <span className="brand-symbol">C</span>
+          <span className="sidebar-brand-copy"><strong>CONCAVE</strong><small>WORKFORCE</small></span>
+          <button className="icon-button sidebar-collapse" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setCollapsed(!collapsed)}>
+            <Icon name="chevron" />
+          </button>
         </div>
-        <div className="header-title">
-          <p className="eyebrow">EMPLOYEE ATTENDANCE</p>
-          <h1>{title}</h1>
+        <div className="sidebar-section-label">WORKSPACE</div>
+        <nav className="side-nav" aria-label={`${role} navigation`}>
+          {navigation.map((item) => (
+            <button
+              key={item.id}
+              title={collapsed ? item.label : undefined}
+              className={`side-nav-item ${section === item.id ? "active" : ""}`}
+              aria-current={section === item.id ? "page" : undefined}
+              onClick={() => {
+                onNavigate(item.id);
+                setMobileOpen(false);
+              }}
+            >
+              <Icon name={item.icon} />
+              <span className="side-nav-label">{item.label}</span>
+              {badges[item.id] > 0 && <span className="nav-count">{badges[item.id]}</span>}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="sidebar-user">
+            <span className="avatar">{initials(user.full_name)}</span>
+            <span className="sidebar-user-copy"><strong>{user.full_name}</strong><small>{role === "manager" ? "Manager" : "Employee"} · {user.employee_code}</small></span>
+          </div>
+          <button className="side-nav-item signout-item" onClick={onSignOut} title={collapsed ? "Sign out" : undefined}>
+            <Icon name="logout" /><span className="side-nav-label">Sign out</span>
+          </button>
         </div>
+      </aside>
+      <div className="workspace-main">
+        <header className="topbar">
+          <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Icon name="menu" /></button>
+          <div className="header-title">
+            <p className="eyebrow">{role === "manager" ? "MANAGER WORKSPACE" : "EMPLOYEE WORKSPACE"}</p>
+            <h1>{title}</h1>
+          </div>
+          <div className="header-actions">
+            <span className="today-date">{new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" }).format(new Date())}</span>
+            <span className="header-divider" />
+            <span className="header-greeting">Welcome, <strong>{user.full_name.split(" ")[0]}</strong></span>
+            <span className="avatar avatar-small">{initials(user.full_name)}</span>
+          </div>
+        </header>
+        <main className="content-area">
+          <div className="content-intro">
+            <div><h2>{current?.label || title}</h2><p>{role === "manager" ? "Manage your team and daily operations." : "Your attendance and workplace information, all in one place."}</p></div>
+          </div>
+          {children}
+        </main>
       </div>
-      <div className="manager-info">
-        <span>{user.full_name}</span>
-        <button className="button secondary" onClick={onSignOut}>Sign out</button>
-      </div>
-    </header>
+    </div>
   );
 }
 
 function ManagerDashboard({ session, onSignOut }) {
-  const [tab, setTab] = useState("attendance");
+  const [section, setSection] = useState("overview");
   const [employees, setEmployees] = useState([]);
   const [attendance, setAttendance] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -283,109 +368,93 @@ function ManagerDashboard({ session, onSignOut }) {
     refresh();
   }, [session.token]);
 
+  const pendingLeave = leaveRequests.filter((request) => request.status === "pending");
+  const pendingAdjustments = adjustments.filter((request) => request.status === "pending");
+  const pendingLeaveCount = pendingLeave.filter((request) => request.request_type === "leave").length;
+  const pendingWfhCount = pendingLeave.filter((request) => request.request_type === "wfh").length;
+  const titles = {
+    overview: "Overview",
+    employees: "Employees",
+    attendance: "Attendance",
+    shifts: "Shifts & adjustments",
+    leave: "Leave requests",
+    wfh: "Work from home",
+    reports: "Reports",
+  };
+  const today = todayInAttendanceTimezone();
+  const todayRows = attendance.filter((row) => row.work_date === today && row.record_type === "attendance");
+  const presentToday = new Set(todayRows.filter((row) => row.check_in_at).map((row) => row.employee_id)).size;
+  const lateToday = new Set(todayRows.filter((row) => String(row.attendance_status).toLowerCase().includes("late")).map((row) => row.employee_id)).size;
+  const pendingTotal = pendingLeave.length + pendingAdjustments.length;
+
   return (
-    <main className="app">
-      <AppHeader title="Attendance desk" user={session.user} onSignOut={onSignOut} />
-      <nav className="tabs" aria-label="Management">
-        {tabs.map(([id, label]) => (
-          <button
-            key={id}
-            className={tab === id ? "tab active" : "tab"}
-            aria-current={tab === id ? "page" : undefined}
-            onClick={() => setTab(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
-      {notice && <div className="notice" role="status">{notice}</div>}
+    <DashboardLayout
+      title={titles[section]}
+      user={session.user}
+      role="manager"
+      section={section}
+      onNavigate={setSection}
+      onSignOut={onSignOut}
+      badges={{ leave: pendingLeaveCount, wfh: pendingWfhCount }}
+    >
+      {notice && <div className="toast toast-success" role="status">{notice}<button className="icon-button" aria-label="Dismiss notification" onClick={() => setNotice("")}><Icon name="close" size={16} /></button></div>}
       {pageError && <p className="error page-error" role="alert">{pageError}</p>}
-      {tab === "attendance" && (
-        <section>
-          <PageHeading title="Record attendance" text="Identify an employee first, then choose an explicit check-in or check-out action." />
-          <RecognitionCamera
-            token={session.token}
-            onRecorded={async (message) => {
-              setNotice(message);
-              await refresh();
-            }}
-          />
-          <PageHeading title="Attendance records" text="Organization-wide check-in and check-out activity, including approved leave and WFH." />
-          <AttendanceList rows={attendance} loading={loading} />
-        </section>
+      {section === "overview" && (
+        <ManagerOverview
+          employees={employees}
+          attendance={attendance}
+          todayRows={todayRows}
+          presentToday={presentToday}
+          lateToday={lateToday}
+          pendingTotal={pendingTotal}
+          pendingLeave={pendingLeave}
+          pendingAdjustments={pendingAdjustments}
+          loading={loading}
+          onNavigate={setSection}
+        />
       )}
-      {tab === "employees" && (
-        <section>
-          <PageHeading title="Employees" text={`${employees.length} registered employees`} />
-          <EmployeeList
-            rows={employees}
-            token={session.token}
-            loading={loading}
-            onDeleted={async (message) => {
-              setNotice(message);
-              await refresh();
-            }}
-          />
-        </section>
+      {section === "employees" && (
+        <>
+          <div className="section-toolbar">
+            <div><strong>{employees.length}</strong><span> team members</span></div>
+            <button className="button primary" onClick={() => document.getElementById("employee-registration")?.scrollIntoView({ behavior: "smooth" })}>Add employee</button>
+          </div>
+          <EmployeeList rows={employees} token={session.token} loading={loading} onDeleted={async (message) => { setNotice(message); await refresh(); }} />
+          <PageHeading title="Register employee" text="Add a team member and enroll their face for attendance." />
+          <div id="employee-registration"><RegistrationForm token={session.token} shifts={shifts} onRegistered={async (message) => { setNotice(message); await refresh(); }} /></div>
+        </>
       )}
-      {tab === "register" && (
-        <section>
-          <PageHeading title="Register employee" text="Employee details and a valid single-face photo are required for enrollment." />
-          <RegistrationForm
-            token={session.token}
-            shifts={shifts}
-            onRegistered={async (message) => {
-              setNotice(message);
-              setTab("employees");
-              await refresh();
-            }}
-          />
-        </section>
+      {section === "attendance" && (
+        <>
+          <PageHeading title="Record attendance" text="Identify an employee, then choose the explicit check-in or check-out action." />
+          <RecognitionCamera token={session.token} onRecorded={async (message) => { setNotice(message); await refresh(); }} />
+          <PageHeading title="Attendance records" text="Review attendance, working hours, locations, and status." />
+          <AttendanceExplorer rows={attendance} loading={loading} />
+        </>
       )}
-      {tab === "shifts" && (
-        <section>
-          <PageHeading title="Shift management" text="Create shifts, edit timings, and assign employees." />
-          <ShiftManager
-            token={session.token}
-            shifts={shifts}
-            employees={employees}
-            gracePeriod={gracePeriod}
-            onChanged={refresh}
-          />
-        </section>
+      {section === "shifts" && (
+        <>
+          <PageHeading title="Shift management" text="Manage schedules, employee assignments, and grace period." />
+          <ShiftManager token={session.token} shifts={shifts} employees={employees} gracePeriod={gracePeriod} onChanged={refresh} />
+          <PageHeading title={`Shift adjustment requests · ${pendingAdjustments.length} pending`} text="Review date-specific schedule change requests." />
+          <AdjustmentManager adjustments={adjustments} onChanged={async (message) => { setNotice(message); await refresh(); }} />
+        </>
       )}
-      {tab === "adjustments" && (
-        <section>
-          <PageHeading title="Shift adjustment requests" text="Approve or reject date-specific shift changes." />
-          <AdjustmentManager
-            token={session.token}
-            adjustments={adjustments}
-            onChanged={async (message) => {
-              setNotice(message);
-              await refresh();
-            }}
-          />
-        </section>
+      {section === "leave" && <LeaveManager token={session.token} requests={leaveRequests} requestType="leave" onChanged={async (message) => { setNotice(message); await refresh(); }} />}
+      {section === "wfh" && <LeaveManager token={session.token} requests={leaveRequests} requestType="wfh" onChanged={async (message) => { setNotice(message); await refresh(); }} />}
+      {section === "reports" && (
+        <>
+          <div className="report-banner"><div><p className="eyebrow">ATTENDANCE REPORT</p><h3>Team attendance export</h3><p>Filter attendance records and export the current view as a CSV report.</p></div><Icon name="reports" size={28} /></div>
+          <AttendanceExplorer rows={attendance} loading={loading} exportCsv />
+        </>
       )}
-      {tab === "leaves" && (
-        <section>
-          <PageHeading title="Leave and WFH requests" text="Review pending requests and view previous decisions." />
-          <LeaveManager
-            token={session.token}
-            requests={leaveRequests}
-            onChanged={async (message) => {
-              setNotice(message);
-              await refresh();
-            }}
-          />
-        </section>
-      )}
-    </main>
+    </DashboardLayout>
   );
 }
 
 function EmployeeDashboard({ session, onSignOut }) {
   const [currentYear, currentMonth] = todayInAttendanceTimezone().split("-").map(Number);
+  const [section, setSection] = useState("overview");
   const [attendance, setAttendance] = useState([]);
   const [assignedShift, setAssignedShift] = useState(null);
   const [adjustments, setAdjustments] = useState([]);
@@ -471,116 +540,116 @@ function EmployeeDashboard({ session, onSignOut }) {
   }, [session.token]);
 
   const todayRecord = attendance.find((row) => row.work_date === todayInAttendanceTimezone());
+  const titles = {
+    overview: "Overview",
+    attendance: "My attendance",
+    mark: "Mark attendance",
+    timesheet: "My timesheet",
+    leave: "Leave requests",
+    wfh: "Work from home",
+    profile: "My profile",
+  };
+  const filteredAttendance = attendance.filter((row) => {
+    const [year, month] = row.work_date.split("-").map(Number);
+    return year === Number(timesheetYear) && month === Number(timesheetMonth) && row.record_type === "attendance";
+  });
+  const monthSeconds = filteredAttendance.reduce(
+    (total, row) => total + (row.check_in_at && row.check_out_at ? row.working_seconds : 0),
+    0,
+  );
+  const incompleteThisMonth = filteredAttendance.filter((row) => !row.check_in_at || !row.check_out_at).length;
 
   return (
-    <main className="app">
-      <AppHeader title="My attendance" user={session.user} onSignOut={onSignOut} />
-      <section>
-        {error && <p className="error page-error" role="alert">{error}</p>}
-        {notice && <div className="notice" role="status">{notice}</div>}
-        <PageHeading title="Personal details" text="Your account and attendance information." />
-        <div className="panel profile-card">
-          <span className="profile-avatar">{initials(session.user.full_name)}</span>
-          <dl className="profile-details">
-            <div><dt>Name</dt><dd>{session.user.full_name}</dd></div>
-            <div><dt>Employee code</dt><dd>{session.user.employee_code}</dd></div>
-            <div><dt>Department</dt><dd>{session.user.department}</dd></div>
-            <div><dt>Email</dt><dd>{session.user.email}</dd></div>
-          </dl>
-        </div>
-        <PageHeading title="Today's attendance" text="Your attendance status and current working time." />
-        <div className="panel today-summary">
-          <strong>{todayRecord?.attendance_status || "Not checked in"}</strong>
-          <span>{todayRecord?.check_in_at ? `Checked in at ${formatTime(todayRecord.check_in_at)}` : "No check-in recorded today."}</span>
-          {todayRecord?.check_in_at && <span>Working time: {formatDuration(todayRecord.working_seconds)}</span>}
-          {todayRecord?.approved_leave && <span>Approved leave: {todayRecord.leave_reason}</span>}
-          {todayRecord?.approved_wfh && <span>Approved WFH: {todayRecord.leave_reason}</span>}
-        </div>
-        <PageHeading title="Attendance" text="Enable your camera, identify yourself, then choose Check In or Check Out. Device location is recorded with each action." />
-        <RecognitionCamera
-          token={session.token}
-          selfService
+    <DashboardLayout
+      title={titles[section]}
+      user={session.user}
+      role="employee"
+      section={section}
+      onNavigate={setSection}
+      onSignOut={onSignOut}
+      badges={{
+        leave: leaveRequests.filter((request) => request.request_type === "leave" && request.status === "pending").length,
+        wfh: leaveRequests.filter((request) => request.request_type === "wfh" && request.status === "pending").length,
+      }}
+    >
+      {error && <p className="error page-error" role="alert">{error}</p>}
+      {notice && <div className="toast toast-success" role="status">{notice}<button className="icon-button" aria-label="Dismiss notification" onClick={() => setNotice("")}><Icon name="close" size={16} /></button></div>}
+      {section === "overview" && (
+        <EmployeeOverview
+          user={session.user}
+          attendance={attendance}
           todayRecord={todayRecord}
-          onRecorded={async (message) => {
-            setNotice(message);
-            await refresh();
-          }}
+          monthSeconds={monthSeconds}
+          monthRecords={filteredAttendance}
+          loading={loading}
+          onNavigate={setSection}
         />
-        <PageHeading title="Attendance history" text="Your attendance records, approved leave, and approved WFH dates, newest first." />
-        <AttendanceList rows={attendance} loading={loading} />
-        <PageHeading title="My Timesheet" text="Download an Excel report of your attendance for a selected month." />
-        <form className="panel timesheet-form" onSubmit={downloadTimesheet}>
-          <label>
-            Month
-            <select
-              value={timesheetMonth}
-              onChange={(event) => setTimesheetMonth(event.target.value)}
-              disabled={timesheetBusy}
-            >
-              {Array.from({ length: 12 }, (_, index) => {
-                const month = String(index + 1);
-                const label = new Intl.DateTimeFormat("en-US", { month: "long" })
-                  .format(new Date(2000, index, 1));
-                return <option key={month} value={month}>{label}</option>;
-              })}
-            </select>
-          </label>
-          <label>
-            Year
-            <select
-              value={timesheetYear}
-              onChange={(event) => setTimesheetYear(event.target.value)}
-              disabled={timesheetBusy}
-            >
-              {Array.from(
-                { length: currentYear - 1899 },
-                (_, index) => currentYear - index,
-              ).map((year) => <option key={year} value={year}>{year}</option>)}
-            </select>
-          </label>
-          <button className="button primary" disabled={timesheetBusy}>
-            {timesheetBusy ? "Generating timesheet…" : "Generate & Download Timesheet"}
-          </button>
-          {timesheetError && <p className="error timesheet-message" role="alert">{timesheetError}</p>}
-          {timesheetSuccess && <p className="success timesheet-message" role="status">{timesheetSuccess}</p>}
-        </form>
-        {assignedShift && (
-          <div className="panel profile-card">
-            <div>
-              <p className="eyebrow">MY ASSIGNED SHIFT</p>
-              <h3>{assignedShift.shift_name}</h3>
-              <p>{formatTimeOnly(assignedShift.start_time)} - {formatTimeOnly(assignedShift.end_time)}</p>
-              <p className="help-text">Grace period: {gracePeriod} minutes</p>
-            </div>
+      )}
+      {section === "attendance" && (
+        <>
+          <div className="filter-bar">
+            <MonthYearFilter month={timesheetMonth} year={timesheetYear} onMonth={setTimesheetMonth} onYear={setTimesheetYear} currentYear={currentYear} />
           </div>
-        )}
-        <PageHeading title="Shift adjustment request" text="Request date-specific start and end times." />
-        <ShiftAdjustmentForm
-          token={session.token}
-          assignedShift={assignedShift}
-          onSubmitted={async () => {
-            setNotice("Shift adjustment request submitted successfully.");
-            const requests = await api("/api/my-shift-adjustments", { token: session.token });
-            if (!Array.isArray(requests)) {
-              throw new Error("Unexpected shift adjustment history response.");
-            }
-            setAdjustments(requests);
-          }}
-        />
-        <PageHeading title="Adjustment request history" text="Your pending, approved, and rejected requests." />
-        <AdjustmentHistory adjustments={adjustments} />
-        <PageHeading title="Apply for leave or WFH" text="Submit a date or date range for manager approval." />
-        <LeaveRequestForm
-          token={session.token}
-          onSubmitted={async (requestType) => {
-            setNotice(`${requestType === "wfh" ? "WFH" : "Leave"} request submitted successfully.`);
-            await refresh();
-          }}
-        />
-        <PageHeading title="Leave and WFH request history" text="Track pending requests and manager decisions." />
-        <LeaveHistory requests={leaveRequests} />
-      </section>
-    </main>
+          <AttendanceList rows={filteredAttendance} loading={loading} personal />
+        </>
+      )}
+      {section === "mark" && (
+        <>
+          <div className="camera-intro"><div><p className="eyebrow">SECURE SELF-SERVICE</p><h3>Face-verified attendance</h3><p>Identify yourself with your enrolled face, then choose the action. Location is captured when attendance is submitted.</p></div><div className="camera-state"><span className="status-dot" /> Camera access is required</div></div>
+          <RecognitionCamera token={session.token} selfService todayRecord={todayRecord} onRecorded={async (message) => { setNotice(message); await refresh(); }} />
+        </>
+      )}
+      {section === "timesheet" && (
+        <>
+          <div className="timesheet-overview">
+            <div className="timesheet-copy"><span className="file-mark"><Icon name="download" size={23} /></span><div><p className="eyebrow">PERSONAL REPORT</p><h3>Monthly timesheet</h3><p>Download your attendance summary as a formatted Excel workbook.</p></div></div>
+            <div className="timesheet-summary">
+              <div><span>Attendance days</span><strong>{filteredAttendance.length}</strong></div>
+              <div><span>Working hours</span><strong>{formatDuration(monthSeconds)}</strong></div>
+              <div><span>Incomplete</span><strong>{incompleteThisMonth}</strong></div>
+            </div>
+            <form className="timesheet-form" onSubmit={downloadTimesheet}>
+              <MonthYearFilter month={timesheetMonth} year={timesheetYear} onMonth={setTimesheetMonth} onYear={setTimesheetYear} currentYear={currentYear} />
+              <button className="button primary" disabled={timesheetBusy}><Icon name="download" size={16} />{timesheetBusy ? "Generating…" : "Generate & Download"}</button>
+              {timesheetError && <p className="error timesheet-message" role="alert">{timesheetError}</p>}
+              {timesheetSuccess && <p className="success timesheet-message" role="status">{timesheetSuccess}</p>}
+            </form>
+          </div>
+          <PageHeading title="Selected month attendance" text="Review the records included in your report." />
+          <AttendanceList rows={filteredAttendance} loading={loading} personal />
+        </>
+      )}
+      {(section === "leave" || section === "wfh") && (
+        <>
+          <div className="request-layout">
+            <div><PageHeading title={section === "leave" ? "Request time off" : "Request work from home"} text={section === "leave" ? "Submit leave dates for manager review." : "Request to work remotely for selected dates."} />
+              <LeaveRequestForm token={session.token} initialType={section === "wfh" ? "wfh" : "leave"} onSubmitted={async (type) => { setNotice(`${type === "wfh" ? "WFH" : "Leave"} request submitted.`); await refresh(); }} />
+            </div>
+            <div><PageHeading title="Request history" text="Track your requests and manager decisions." /><LeaveHistory requests={leaveRequests.filter((request) => request.request_type === (section === "wfh" ? "wfh" : "leave"))} /></div>
+          </div>
+        </>
+      )}
+      {section === "profile" && (
+        <>
+          <PageHeading title="Personal information" text="Your account details and assigned schedule." />
+          <div className="panel profile-card profile-card-modern">
+            <span className="profile-avatar">{initials(session.user.full_name)}</span>
+            <div className="profile-primary"><h3>{session.user.full_name}</h3><p>{session.user.department} · {session.user.employee_code}</p><StatusBadge status="active" /></div>
+            <dl className="profile-details">
+              <div><dt>Employee code</dt><dd>{session.user.employee_code}</dd></div>
+              <div><dt>Department</dt><dd>{session.user.department}</dd></div>
+              <div><dt>Work email</dt><dd>{session.user.email}</dd></div>
+              <div><dt>Assigned shift</dt><dd>{assignedShift ? `${assignedShift.shift_name} · ${formatTimeOnly(assignedShift.start_time)} - ${formatTimeOnly(assignedShift.end_time)}` : "No shift assigned"}</dd></div>
+            </dl>
+          </div>
+          <div className="profile-tools">
+            <div><PageHeading title="Shift adjustment request" text="Request a date-specific schedule change." /><ShiftAdjustmentForm token={session.token} assignedShift={assignedShift} onSubmitted={async () => { const requests = await api("/api/my-shift-adjustments", { token: session.token }); if (!Array.isArray(requests)) throw new Error("Unexpected shift adjustment history response."); setAdjustments(requests); setNotice("Shift adjustment request submitted."); }} /></div>
+            <div><PageHeading title="Adjustment history" text="View the status of your shift requests." /><AdjustmentHistory adjustments={adjustments} /></div>
+          </div>
+          <p className="help-text">Attendance grace period: {gracePeriod} minutes.</p>
+        </>
+      )}
+    </DashboardLayout>
   );
 }
 
@@ -588,10 +657,204 @@ function PageHeading({ title, text }) {
   return <div className="page-heading"><h2>{title}</h2><p>{text}</p></div>;
 }
 
+function MetricCard({ label, value, detail, icon, tone = "green", onClick }) {
+  const Tag = onClick ? "button" : "div";
+  return (
+    <Tag className={`metric-card metric-${tone} ${onClick ? "metric-action" : ""}`} onClick={onClick}>
+      <span className="metric-icon"><Icon name={icon} /></span>
+      <span className="metric-label">{label}</span>
+      <strong className="metric-value">{value}</strong>
+      <span className="metric-detail">{detail}</span>
+    </Tag>
+  );
+}
+
+function ManagerOverview({ employees, attendance, todayRows, presentToday, lateToday, pendingTotal, pendingLeave, pendingAdjustments, loading, onNavigate }) {
+  const completeToday = todayRows.filter((row) => row.check_in_at && row.check_out_at).length;
+  const rate = todayRows.length ? Math.round((completeToday / todayRows.length) * 100) : 0;
+  const recent = attendance.filter((row) => row.record_type === "attendance").slice(0, 6);
+  const pendingItems = [
+    ...pendingLeave.map((request) => ({ ...request, kind: request.request_type === "wfh" ? "WFH" : "Leave" })),
+    ...pendingAdjustments.map((request) => ({ ...request, kind: "Shift change", start_date: request.attendance_date })),
+  ].sort((a, b) => String(b.start_date).localeCompare(String(a.start_date))).slice(0, 5);
+  return (
+    <>
+      <div className="welcome-strip">
+        <div><p className="eyebrow">TEAM SNAPSHOT</p><h3>Your workforce, at a glance.</h3><p>Attendance and requests for {formatDate(todayInAttendanceTimezone())}.</p></div>
+        <span className="welcome-date"><Icon name="attendance" /> {new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(new Date())}</span>
+      </div>
+      <div className="metrics-grid">
+        <MetricCard label="Total employees" value={loading ? "—" : employees.length} detail="Registered team members" icon="employees" onClick={() => onNavigate("employees")} />
+        <MetricCard label="Present today" value={loading ? "—" : presentToday} detail={`${todayRows.length} attendance record${todayRows.length === 1 ? "" : "s"} today`} icon="attendance" tone="blue" onClick={() => onNavigate("attendance")} />
+        <MetricCard label="Late arrivals" value={loading ? "—" : lateToday} detail="Based on shift schedule" icon="clock" tone="amber" onClick={() => onNavigate("attendance")} />
+        <MetricCard label="Pending requests" value={loading ? "—" : pendingTotal} detail="Requests awaiting review" icon="bell" tone="violet" onClick={() => onNavigate("leave")} />
+      </div>
+      <div className="overview-grid">
+        <section className="panel chart-panel">
+          <div className="panel-heading"><div><h3>Attendance activity</h3><p>Daily check-in records · last 7 days</p></div><span className="chart-legend"><i /> Attendance</span></div>
+          <TrendChart rows={attendance.filter((row) => row.record_type === "attendance")} />
+        </section>
+        <section className="panel stat-panel">
+          <div className="panel-heading"><div><h3>Today’s attendance</h3><p>Team attendance snapshot</p></div><Icon name="attendance" /></div>
+          <div className="attendance-rate"><strong>{rate}%</strong><span>completed check-in/out</span></div>
+          <div className="progress-track"><span style={{ width: `${rate}%` }} /></div>
+          <div className="stat-breakdown"><span>Completed records <strong>{completeToday}</strong></span><span>Incomplete records <strong>{todayRows.length - completeToday}</strong></span></div>
+        </section>
+        <section className="panel activity-panel">
+          <div className="panel-heading"><div><h3>Recent attendance</h3><p>Latest team activity</p></div><button className="text-button" onClick={() => onNavigate("attendance")}>View all <Icon name="arrow" size={14} /></button></div>
+          <ActivityList rows={recent} emptyText="Attendance activity will appear here." />
+        </section>
+        <section className="panel attention-panel">
+          <div className="panel-heading"><div><h3>Needs your attention</h3><p>{pendingTotal} pending item{pendingTotal === 1 ? "" : "s"}</p></div><Icon name="bell" /></div>
+          {pendingItems.length ? <div className="attention-list">{pendingItems.map((request) => (
+            <button key={`${request.kind}-${request.id}`} className="attention-item" onClick={() => onNavigate(request.kind === "WFH" ? "wfh" : request.kind === "Shift change" ? "shifts" : "leave")}>
+              <span className="attention-mark"><Icon name={request.kind === "WFH" ? "home" : request.kind === "Shift change" ? "shifts" : "leave"} size={16} /></span>
+              <span><strong>{request.employee_name}</strong><small>{request.kind} · {formatDate(request.start_date)}</small></span><Icon name="chevron" size={16} />
+            </button>
+          ))}</div> : <div className="panel-empty-inline"><span className="empty-check">✓</span><strong>You’re all caught up</strong><p>No pending requests need your attention.</p></div>}
+        </section>
+      </div>
+    </>
+  );
+}
+
+function EmployeeOverview({ user, attendance, todayRecord, monthSeconds, monthRecords, loading, onNavigate }) {
+  const [year, month] = todayInAttendanceTimezone().split("-").map(Number);
+  const currentMonthRecords = attendance.filter((row) => {
+    const [rowYear, rowMonth] = row.work_date.split("-").map(Number);
+    return rowYear === year && rowMonth === month && row.record_type === "attendance";
+  });
+  const completedDays = currentMonthRecords.filter((row) => row.check_in_at && row.check_out_at).length;
+  const recent = attendance.filter((row) => row.record_type === "attendance").slice(0, 5);
+  const status = todayRecord?.attendance_status || "Not checked in";
+  const todayTime = todayRecord?.check_in_at
+    ? todayRecord.check_out_at
+      ? `${formatTime(todayRecord.check_in_at)} – ${formatTime(todayRecord.check_out_at)}`
+      : `Checked in at ${formatTime(todayRecord.check_in_at)}`
+    : "No attendance recorded yet";
+  return (
+    <>
+      <div className="employee-welcome">
+        <div><p className="eyebrow">YOUR WORKSPACE</p><h3>Good day, {user.full_name.split(" ")[0]}.</h3><p>Here’s your attendance overview and recent activity.</p></div>
+        <button className="button primary" onClick={() => onNavigate("mark")}><Icon name="camera" size={16} /> Mark attendance</button>
+      </div>
+      <div className="today-hero">
+        <div className="today-hero-main"><span className="today-icon"><Icon name="clock" size={22} /></span><div><p className="eyebrow">TODAY · {new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date())}</p><h3>{status}</h3><p>{todayTime}</p></div><StatusBadge status={todayRecord?.attendance_status || "pending"} /></div>
+        <div className="today-hero-hours"><span>Working time</span><strong>{todayRecord?.working_seconds ? formatDuration(todayRecord.working_seconds) : "—"}</strong>{todayRecord?.approved_leave && <small>Approved leave</small>}{todayRecord?.approved_wfh && <small>Approved WFH</small>}</div>
+      </div>
+      <div className="metrics-grid employee-metrics">
+        <MetricCard label="Days attended" value={loading ? "—" : completedDays} detail={new Intl.DateTimeFormat(undefined, { month: "long" }).format(new Date())} icon="attendance" />
+        <MetricCard label="Working hours" value={loading ? "—" : formatDuration(currentMonthRecords.reduce((sum, row) => sum + (row.check_in_at && row.check_out_at ? row.working_seconds : 0), 0))} detail="Completed records this month" icon="clock" tone="blue" />
+        <MetricCard label="Incomplete days" value={loading ? "—" : currentMonthRecords.filter((row) => !row.check_in_at || !row.check_out_at).length} detail="This month" icon="bell" tone="amber" />
+      </div>
+      <div className="overview-grid employee-overview-grid">
+        <section className="panel chart-panel">
+          <div className="panel-heading"><div><h3>My attendance trend</h3><p>Daily records · last 7 days</p></div><span className="chart-legend"><i /> Attendance</span></div>
+          <TrendChart rows={attendance.filter((row) => row.record_type === "attendance")} />
+        </section>
+        <section className="panel activity-panel">
+          <div className="panel-heading"><div><h3>Recent activity</h3><p>Your latest attendance records</p></div><button className="text-button" onClick={() => onNavigate("attendance")}>View history <Icon name="arrow" size={14} /></button></div>
+          <ActivityList rows={recent} emptyText="Your recent attendance activity will appear here." />
+        </section>
+      </div>
+      {monthRecords.length === 0 && <p className="sr-only">No attendance records for this month.</p>}
+    </>
+  );
+}
+
+function TrendChart({ rows }) {
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const value = new Date();
+    value.setDate(value.getDate() - (6 - index));
+    const dateKey = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(value);
+    return { dateKey, label: new Intl.DateTimeFormat(undefined, { timeZone: "Asia/Kolkata", weekday: "short" }).format(value), count: rows.filter((row) => row.work_date === dateKey).length };
+  });
+  const max = Math.max(1, ...days.map((day) => day.count));
+  const points = days.map((day, index) => `${36 + index * 64},${118 - (day.count / max) * 82}`).join(" ");
+  const area = `36,118 ${points} 420,118`;
+  if (!rows.length) return <div className="chart-empty">Attendance records will appear here once they’re available.</div>;
+  return (
+    <div className="trend-chart">
+      <svg viewBox="0 0 456 150" role="img" aria-label="Attendance activity trend for the last seven days" preserveAspectRatio="none">
+        <line x1="30" y1="36" x2="430" y2="36" /><line x1="30" y1="76" x2="430" y2="76" /><line x1="30" y1="118" x2="430" y2="118" />
+        <polygon points={area} className="chart-area" /><polyline points={points} className="chart-line" />
+        {days.map((day, index) => <circle key={day.dateKey} cx={36 + index * 64} cy={118 - (day.count / max) * 82} r="3.5" className="chart-point"><title>{day.label}: {day.count} records</title></circle>)}
+      </svg>
+      <div className="chart-labels">{days.map((day) => <span key={day.dateKey}>{day.label}</span>)}</div>
+    </div>
+  );
+}
+
+function ActivityList({ rows, emptyText }) {
+  if (!rows.length) return <div className="panel-empty-inline"><span className="empty-clock"><Icon name="clock" /></span><p>{emptyText}</p></div>;
+  return (
+    <div className="activity-list">{rows.map((row) => (
+      <div className="activity-row" key={`${row.id}-${row.work_date}`}>
+        <span className={`activity-dot ${row.check_out_at ? "complete" : "incomplete"}`} />
+        <div className="activity-detail"><strong>{row.employee_name}</strong><small>{formatDate(row.work_date)} · {row.check_in_at ? formatTime(row.check_in_at) : "No check-in"}</small></div>
+        <span className="activity-duration">{row.check_out_at ? formatDuration(row.working_seconds) : "In progress"}</span>
+      </div>
+    ))}</div>
+  );
+}
+
+function MonthYearFilter({ month, year, onMonth, onYear, currentYear }) {
+  return (
+    <div className="month-year-filter">
+      <label>Month<select value={month} onChange={(event) => onMonth(event.target.value)}>{Array.from({ length: 12 }, (_, index) => {
+        const value = String(index + 1);
+        return <option key={value} value={value}>{new Intl.DateTimeFormat("en-US", { month: "long" }).format(new Date(2000, index, 1))}</option>;
+      })}</select></label>
+      <label>Year<select value={year} onChange={(event) => onYear(event.target.value)}>{Array.from({ length: currentYear - 1899 }, (_, index) => currentYear - index).map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
+    </div>
+  );
+}
+
+function AttendanceExplorer({ rows, loading, exportCsv = false }) {
+  const [query, setQuery] = useState("");
+  const [date, setDate] = useState("");
+  const filtered = rows.filter((row) => {
+    const text = `${row.employee_name} ${row.employee_code} ${row.department || ""}`.toLowerCase();
+    return (!query || text.includes(query.toLowerCase())) && (!date || row.work_date === date);
+  });
+  function downloadCsv() {
+    const headings = ["Employee", "Employee code", "Department", "Date", "Check-in", "Check-out", "Working hours", "Status", "Check-in latitude", "Check-in longitude", "Check-out latitude", "Check-out longitude"];
+    const quote = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const lines = [
+      headings,
+      ...filtered.map((row) => [
+        row.employee_name, row.employee_code, row.department, row.work_date,
+        row.check_in_at ? formatTime(row.check_in_at) : "",
+        row.check_out_at ? formatTime(row.check_out_at) : "",
+        row.check_in_at && row.check_out_at ? formatDuration(row.working_seconds) : "",
+        row.attendance_status, row.check_in_latitude, row.check_in_longitude, row.check_out_latitude, row.check_out_longitude,
+      ]),
+    ].map((line) => line.map(quote).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([lines], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `attendance-report-${todayInAttendanceTimezone()}.csv`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return (
+    <>
+      <div className="filter-bar">
+        <label className="search-field"><Icon name="search" size={17} /><input type="search" placeholder="Search employee or code" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+        <label className="date-filter">Date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
+        {exportCsv && <button className="button secondary" onClick={downloadCsv} disabled={!filtered.length}><Icon name="download" size={16} /> Export CSV</button>}
+        {(query || date) && <button className="text-button" onClick={() => { setQuery(""); setDate(""); }}>Clear filters</button>}
+      </div>
+      <AttendanceList rows={filtered} loading={loading} />
+    </>
+  );
+}
+
 function StatusBadge({ status }) {
   const normalized = String(status || "pending").toLowerCase();
   const label = normalized.charAt(0).toUpperCase() + normalized.slice(1);
-  return <span className={`status-badge status-${normalized}`}>{label}</span>;
+  const statusClass = normalized.replace(/[^a-z0-9-]/g, "-");
+  return <span className={`status-badge status-${statusClass}`}>{label}</span>;
 }
 
 function RecognitionCamera({ token, selfService = false, todayRecord, onRecorded }) {
@@ -815,6 +1078,8 @@ function RegistrationForm({ token, shifts, onRegistered }) {
 function EmployeeList({ rows, token, loading, onDeleted }) {
   const [deletingId, setDeletingId] = useState(null);
   const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [department, setDepartment] = useState("");
 
   async function deleteEmployee(employee) {
     if (!window.confirm(`Delete ${employee.full_name} (${employee.employee_code}) and all their attendance records?`)) {
@@ -836,21 +1101,29 @@ function EmployeeList({ rows, token, loading, onDeleted }) {
     }
   }
 
+  const departments = [...new Set(rows.map((employee) => employee.department).filter(Boolean))].sort();
+  const filteredRows = rows.filter((employee) => {
+    const text = `${employee.full_name} ${employee.employee_code} ${employee.department}`.toLowerCase();
+    return (!query || text.includes(query.toLowerCase())) && (!department || employee.department === department);
+  });
   if (loading) return <p className="panel empty">Loading employees…</p>;
-  if (!rows.length) return <p className="panel empty">No employees are registered yet.</p>;
   return (
     <>
       {error && <p className="error page-error" role="alert">{error}</p>}
+      <div className="filter-bar">
+        <label className="search-field"><Icon name="search" size={17} /><input type="search" placeholder="Search name, code, or department" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+        <label className="department-filter">Department<select value={department} onChange={(event) => setDepartment(event.target.value)}><option value="">All departments</option>{departments.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+      </div>
       <div className="panel table-wrap">
         <table>
-          <thead><tr><th>Photo</th><th>Name</th><th>Employee code</th><th>Department</th><th>Action</th></tr></thead>
+          <thead><tr><th>Employee</th><th>Employee code</th><th>Department</th><th>Account</th><th>Action</th></tr></thead>
           <tbody>
-            {rows.map((employee) => (
+            {filteredRows.map((employee) => (
               <tr key={employee.id}>
-                <td><EmployeePhoto employee={employee} token={token} /></td>
-                <td>{employee.full_name}</td>
-                <td>{employee.employee_code}</td>
+                <td><div className="employee-cell"><EmployeePhoto employee={employee} token={token} /><span><strong>{employee.full_name}</strong><small>{employee.shift_name || "No assigned shift"}</small></span></div></td>
+                <td><span className="code-label">{employee.employee_code}</span></td>
                 <td>{employee.department}</td>
+                <td><StatusBadge status="active" /></td>
                 <td>
                   <button
                     type="button"
@@ -865,6 +1138,7 @@ function EmployeeList({ rows, token, loading, onDeleted }) {
             ))}
           </tbody>
         </table>
+        {!filteredRows.length && <div className="empty-table">No employees match your search.</div>}
       </div>
     </>
   );
@@ -1136,7 +1410,7 @@ function ShiftAdjustmentForm({ token, assignedShift, onSubmitted }) {
   );
 }
 
-function LeaveRequestForm({ token, onSubmitted }) {
+function LeaveRequestForm({ token, onSubmitted, initialType }) {
   const submitting = useRef(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -1149,13 +1423,13 @@ function LeaveRequestForm({ token, onSubmitted }) {
     if (submitting.current) return;
     submitting.current = true;
     const formElement = event.currentTarget;
-    let requestType = "leave";
+    let requestType = initialType || "leave";
     setError("");
     setSuccess("");
     setBusy(true);
     try {
       const form = new FormData(formElement);
-      requestType = form.get("request_type");
+      requestType = initialType || form.get("request_type");
       await api("/api/leave-requests", {
         method: "POST",
         token,
@@ -1188,7 +1462,7 @@ function LeaveRequestForm({ token, onSubmitted }) {
 
   return (
     <form className="panel registration-form" onSubmit={submit}>
-      <label>Request type<select name="request_type" required defaultValue="leave"><option value="leave">Leave</option><option value="wfh">Work From Home (WFH)</option></select></label>
+      {initialType ? <input type="hidden" name="request_type" value={initialType} /> : <label>Request type<select name="request_type" required defaultValue="leave"><option value="leave">Leave</option><option value="wfh">Work From Home (WFH)</option></select></label>}
       <label>First requested date<input name="start_date" type="date" min={todayInAttendanceTimezone()} value={startDate} onChange={(event) => {
         const nextStartDate = event.target.value;
         setStartDate(nextStartDate);
@@ -1226,7 +1500,7 @@ function LeaveHistory({ requests }) {
   );
 }
 
-function LeaveManager({ token, requests, onChanged }) {
+function LeaveManager({ token, requests, requestType, onChanged }) {
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState(null);
 
@@ -1240,7 +1514,7 @@ function LeaveManager({ token, requests, onChanged }) {
         token,
         body: { manager_comment: comment || null },
       });
-      await onChanged(`${request.employee_name}'s leave request was ${action}d.`);
+      await onChanged(`${request.employee_name}'s ${request.request_type === "wfh" ? "WFH" : "leave"} request was ${action === "approve" ? "approved" : "rejected"}.`);
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -1248,7 +1522,9 @@ function LeaveManager({ token, requests, onChanged }) {
     }
   }
 
-  if (!requests.length) return <p className="panel empty">No leave requests.</p>;
+  const filteredRequests = requests.filter((request) => !requestType || request.request_type === requestType);
+  const pendingCount = filteredRequests.filter((request) => request.status === "pending").length;
+  if (!filteredRequests.length) return <div className="panel empty-state"><span className="empty-clock"><Icon name={requestType === "wfh" ? "home" : "leave"} /></span><strong>No {requestType === "wfh" ? "WFH" : "leave"} requests yet</strong><p>New requests will appear here for review.</p></div>;
   return (
     <>
       {error && <p className="error page-error" role="alert">{error}</p>}
@@ -1256,7 +1532,7 @@ function LeaveManager({ token, requests, onChanged }) {
         <table>
           <thead><tr><th>Employee</th><th>Code</th><th>Type</th><th>Dates</th><th>Reason</th><th>Status</th><th>Manager comment</th><th>Action</th></tr></thead>
           <tbody>
-            {requests.map((request) => (
+            {filteredRequests.map((request) => (
               <tr key={request.id}>
                 <td>{request.employee_name}</td>
                 <td>{request.employee_code}</td>
@@ -1278,6 +1554,7 @@ function LeaveManager({ token, requests, onChanged }) {
           </tbody>
         </table>
       </div>
+      <div className="request-count">{pendingCount} pending request{pendingCount === 1 ? "" : "s"} · {filteredRequests.length} total</div>
     </>
   );
 }
@@ -1304,7 +1581,7 @@ function AdjustmentHistory({ adjustments }) {
   );
 }
 
-function AttendanceList({ rows, loading }) {
+function AttendanceList({ rows, loading, personal = false }) {
   if (loading) return <p className="panel empty">Loading attendance…</p>;
   if (!rows.length) return <p className="panel empty">No attendance records yet.</p>;
   return (
@@ -1312,29 +1589,29 @@ function AttendanceList({ rows, loading }) {
       <table>
         <thead>
           <tr>
-            <th>Employee</th><th>Code</th><th>Date</th><th>Check in</th>
-            <th>Check-in location</th><th>Check out</th><th>Check-out location</th>
-            <th>Scheduled start</th><th>Scheduled end</th><th>Attendance status</th><th>Hours</th>
+            {!personal && <><th>Employee</th><th>Code</th></>}
+            <th>Date</th><th>Check in</th>{!personal && <th>Check-in location</th>}
+            <th>Check out</th>{!personal && <th>Check-out location</th>}
+            {!personal && <><th>Scheduled start</th><th>Scheduled end</th></>}
+            <th>Status</th><th>Working time</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((row) => (
             <tr key={`${row.record_type}-${row.id}-${row.work_date}`}>
-              <td>{row.employee_name}</td>
-              <td>{row.employee_code}</td>
+              {!personal && <><td><div className="table-person"><span className="avatar avatar-tiny">{initials(row.employee_name)}</span>{row.employee_name}</div></td><td><span className="code-label">{row.employee_code}</span></td></>}
               <td>{formatDate(row.work_date)}</td>
               <td>{formatTime(row.check_in_at)}</td>
-              <td><LocationLink latitude={row.check_in_latitude} longitude={row.check_in_longitude} /></td>
+              {!personal && <td><LocationLink latitude={row.check_in_latitude} longitude={row.check_in_longitude} /></td>}
               <td>{formatTime(row.check_out_at)}</td>
-              <td><LocationLink latitude={row.check_out_latitude} longitude={row.check_out_longitude} /></td>
-              <td>{formatTimeOnly(row.scheduled_start_time)}</td>
-              <td>{formatTimeOnly(row.scheduled_end_time)}</td>
+              {!personal && <td><LocationLink latitude={row.check_out_latitude} longitude={row.check_out_longitude} /></td>}
+              {!personal && <><td>{formatTimeOnly(row.scheduled_start_time)}</td><td>{formatTimeOnly(row.scheduled_end_time)}</td></>}
               <td>
-                {row.attendance_status || "Incomplete"}
-                {row.approved_leave && row.record_type === "attendance" ? " · Approved leave" : ""}
-                {row.approved_wfh && row.record_type === "attendance" ? " · Approved WFH" : ""}
+                <StatusBadge status={row.attendance_status || "Incomplete"} />
+                {row.approved_leave && row.record_type === "attendance" ? <small className="table-note">Approved leave</small> : ""}
+                {row.approved_wfh && row.record_type === "attendance" ? <small className="table-note">Approved WFH</small> : ""}
               </td>
-              <td>{formatDuration(row.working_seconds)}</td>
+              <td>{row.check_in_at && row.check_out_at ? formatDuration(row.working_seconds) : row.check_in_at ? "In progress" : "—"}</td>
             </tr>
           ))}
         </tbody>
