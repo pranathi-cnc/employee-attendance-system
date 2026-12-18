@@ -167,7 +167,7 @@ function Login({ onSuccess }) {
         <span className="brand-mark" aria-hidden="true">C</span>
         <span className="brand-wordmark">
           <strong>CONCAVE</strong>
-          <small>TECHNOLOGIES PVT. LIMITED</small>
+          <small>WORKFORCE</small>
         </span>
       </div>
       <form className="login-card" onSubmit={submit}>
