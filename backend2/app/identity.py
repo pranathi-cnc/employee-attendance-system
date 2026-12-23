@@ -63,12 +63,17 @@ class FaceRecognitionProvider:
                     root=settings.face_model_root,
                     providers=["CPUExecutionProvider"],
                 )
-                analysis.prepare(ctx_id=-1, det_size=(640, 640))
+                analysis.prepare(ctx_id=-1, det_size=(320, 320))
                 self.analysis = analysis
             except ImportError as error:
                 raise HTTPException(
                     status_code=503,
                     detail="Face recognition dependencies are not installed; install backend2/requirements-face.txt",
+                ) from error
+            except Exception as error:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Face recognition model could not be initialized",
                 ) from error
 
     def embedding(self, image_bytes: bytes) -> np.ndarray:
@@ -137,12 +142,22 @@ class FaceRecognitionProvider:
         return best_employee
 
 
-@lru_cache
+_face_provider: FaceRecognitionProvider | None = None
+_face_provider_lock = Lock()
+
+
 def get_face_provider() -> FaceRecognitionProvider:
-    try:
-        return FaceRecognitionProvider()
-    except ImportError as error:
-        raise HTTPException(
-            status_code=503,
-            detail="Face recognition dependencies are not installed; install backend2/requirements-face.txt",
-        ) from error
+    global _face_provider
+    if _face_provider is not None:
+        return _face_provider
+
+    with _face_provider_lock:
+        if _face_provider is None:
+            try:
+                _face_provider = FaceRecognitionProvider()
+            except ImportError as error:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Face recognition dependencies are not installed; install backend2/requirements-face.txt",
+                ) from error
+    return _face_provider

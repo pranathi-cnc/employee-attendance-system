@@ -24,6 +24,7 @@ os.environ["BOOTSTRAP_MANAGER_PASSWORD"] = "test-manager-password"
 
 from app.database import SessionLocal, ensure_leave_request_columns
 from app.attendance import attendance_status
+from app import identity
 from app.identity import FaceRecognitionProvider
 from app.main import app
 from app.models import Attendance, Role, User
@@ -39,6 +40,13 @@ def client():
 def test_face_provider_is_lazy():
     provider = FaceRecognitionProvider()
     assert provider.analysis is None
+
+
+def test_face_provider_is_shared():
+    identity._face_provider = None
+    first = identity.get_face_provider()
+    second = identity.get_face_provider()
+    assert first is second
 
 
 def test_employee_registration_and_attendance_recognition(client: TestClient, monkeypatch):
