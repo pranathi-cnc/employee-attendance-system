@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: employee-attendance-api
+    runtime: docker
+    dockerfilePath: ./backend2/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: FACE_ENCRYPTION_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: FACE_MATCH_THRESHOLD
+        value: "0.48"
+      - key: FACE_MODEL_NAME
+        value: buffalo_l
+      - key: FACE_MODEL_ROOT
+        value: /opt/insightface
+      - key: BOOTSTRAP_MANAGER_EMAIL
+        sync: false
+      - key: BOOTSTRAP_MANAGER_PASSWORD
+        sync: false
+      - key: BOOTSTRAP_MANAGER_NAME
+        value: HR Manager

@@ -14,7 +14,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.models import Role, User
 
-bearer_scheme = HTTPBearer()
+bearer_scheme = HTTPBearer(auto_error=False)
 ALGORITHM = "HS256"
 
 
@@ -45,7 +45,7 @@ def create_access_token(user: User, purpose: str = "access") -> str:
     )
 
 def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db)
 ) -> User:
     unauthorized = HTTPException(
@@ -53,6 +53,9 @@ def get_current_user(
         detail="Invalid or expired access token",
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+    if credentials is None:
+        raise unauthorized
 
     try:
         token = credentials.credentials
