@@ -43,17 +43,39 @@ async def read_image_upload(upload: UploadFile) -> bytes:
 
 class FaceRecognitionProvider:
     def __init__(self) -> None:
-        from insightface.app import FaceAnalysis
-
-        settings = get_settings()
-        self.analysis = FaceAnalysis(name=settings.face_model_name, root=settings.face_model_root)
-        self.analysis.prepare(ctx_id=-1, det_size=(640, 640))
         self.lock = Lock()
+        self.analysis = None
+
+    def _ensure_analysis(self) -> None:
+        if self.analysis is not None:
+            return
+
+        with self.lock:
+            if self.analysis is not None:
+                return
+
+            try:
+                from insightface.app import FaceAnalysis
+
+                settings = get_settings()
+                analysis = FaceAnalysis(
+                    name=settings.face_model_name,
+                    root=settings.face_model_root,
+                    providers=["CPUExecutionProvider"],
+                )
+                analysis.prepare(ctx_id=-1, det_size=(640, 640))
+                self.analysis = analysis
+            except ImportError as error:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Face recognition dependencies are not installed; install backend2/requirements-face.txt",
+                ) from error
 
     def embedding(self, image_bytes: bytes) -> np.ndarray:
         import cv2
         import numpy as np
 
+        self._ensure_analysis()
         image = cv2.imdecode(np.frombuffer(image_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
         if image is None or image.size == 0:
             raise HTTPException(status_code=400, detail="Uploaded image is not a valid image")

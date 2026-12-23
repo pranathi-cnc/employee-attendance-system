@@ -36,6 +36,11 @@ def client():
         yield test_client
 
 
+def test_face_provider_is_lazy():
+    provider = FaceRecognitionProvider()
+    assert provider.analysis is None
+
+
 def test_employee_registration_and_attendance_recognition(client: TestClient, monkeypatch):
     provider = object.__new__(FaceRecognitionProvider)
 

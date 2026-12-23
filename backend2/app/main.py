@@ -22,7 +22,6 @@ from app.database import (
 from app.models import Role, Shift, SystemSetting, User
 from app.routes import auth, employee, leaves, manager, shifts
 from app.security import hash_password
-from app.identity import get_face_provider
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -34,8 +33,6 @@ async def lifespan(_: FastAPI):
     ensure_attendance_location_columns()
     ensure_shift_columns()
     ensure_leave_request_columns()
-
-    get_face_provider()
 
     settings = get_settings()
 
