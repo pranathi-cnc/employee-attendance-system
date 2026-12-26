@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://attendance:change-me@localhost:5432/attendance"
     jwt_secret: SecretStr
     jwt_expire_minutes: int = Field(default=60, gt=0)
-    cors_origins: str = "http://localhost:5173"
+    cors_origins: str = "http://localhost:5173,https://broadband-backwater-twice.ngrok-free.dev"
     face_encryption_key: SecretStr | None = None
     face_match_threshold: float = Field(default=0.48, ge=0, le=1)
     face_model_name: str = "buffalo_l"
