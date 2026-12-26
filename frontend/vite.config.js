@@ -1,3 +1,4 @@
+
 import { defineConfig } from 'vite'
 
 export default defineConfig({
@@ -7,5 +8,11 @@ export default defineConfig({
     allowedHosts: [
       'broadband-backwater-twice.ngrok-free.dev',
     ],
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:8000',
+        changeOrigin: true,
+      },
+    },
   },
 })
