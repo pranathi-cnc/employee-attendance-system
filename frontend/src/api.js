@@ -1,5 +1,8 @@
 const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
-const API_URL = (configuredApiUrl || (import.meta.env.DEV ? "http://localhost:8000" : "")).replace(/\/+$/, "");
+
+const API_URL =
+  configuredApiUrl ||
+  `${window.location.protocol}//${window.location.hostname}:8000`;
 
 export async function api(path, { token, ...options } = {}) {
   const headers = new Headers(options.headers || {});
